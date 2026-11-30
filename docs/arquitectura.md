@@ -2,6 +2,8 @@
 
 Documento de decisiones y flujos del backend. Responde a tres preguntas: **cómo se organiza**, **cómo viaja una petición** y **por qué se eligió este stack**.
 
+> **Stack definido:** acceso a PostgreSQL mediante `postgres` (Postgres.js) y SQL parametrizado. No se usará Prisma ni otro ORM. El diagnóstico de `docs/02-brechas.md` conserva referencias a Prisma como evidencia histórica de la auditoría del 29/11/2026.
+
 ---
 
 ## 1. Contexto y fronteras
@@ -12,7 +14,7 @@ Documento de decisiones y flujos del backend. Responde a tres preguntas: **cómo
 └─────────────────────┘                           │ (este repositorio)  │
                                                   └───────┬───────────┬──────────┘
                                                           │           │
-                                              Prisma/SQL  │           │  HTTP webhooks
+                                             postgres/SQL │           │  HTTP webhooks
                                                           ▼           ▼
                                                   ┌────────────┐  ┌──────────────┐
                                                   │ PostgreSQL │  │ n8n Flujos 1 │
@@ -43,19 +45,19 @@ Documento de decisiones y flujos del backend. Responde a tres preguntas: **cómo
 | Validación | `src/schemas/` | Normalizar y validar body/query/params | Consultar la BD |
 | Controlador | `src/controllers/` | Traducir HTTP ↔ servicio y elegir status | SQL ni cálculos de negocio |
 | Servicio | `src/services/` | Reglas de negocio, transacciones, estados | Conocer `req`/`res` |
-| Persistencia | `src/config/prisma.js` + Prisma | Consultas y escrituras | Validar reglas de negocio |
+| Persistencia | `src/config/db.js` + `postgres` | Consultas SQL parametrizadas y transacciones | Validar reglas de negocio |
 | Cliente externo | `src/clients/` | Timeout, serialización y errores de n8n | Decidir estados de negocio |
 | Transversal | `src/middlewares/`, `src/errors/`, `src/utils/` | Errores, async, hashes, constantes | Lógica de un área específica |
 
 ### Regla de dependencia
 
 ```text
-routes → controllers → services → prisma / clients
+routes → controllers → services → db (postgres) / clients
                   ↘ schemas (validación de entrada)
                   ↘ errors / utils / constants
 ```
 
-Nunca al revés. Un servicio no importa un controlador; un esquema no importa Prisma.
+Nunca al revés. Un servicio no importa un controlador; los valores SQL se pasan como parámetros y no se concatenan en consultas.
 
 ---
 
@@ -69,9 +71,9 @@ Nunca al revés. Un servicio no importa un controlador; un esquema no importa Pr
 5. validate(schema) normaliza y valida; si falla → 400 VALIDACION_FALLIDA (o 400 DESCRIPCION_VACIA en la consulta RAG).
 6. asyncHandler ejecuta el controlador y captura errores async.
 7. El controlador llama al servicio.
-8. El servicio aplica reglas y usa Prisma / n8n.
+8. El servicio aplica reglas y usa `postgres` / n8n.
 9. El controlador responde { data } con el status correcto.
-10. Si algo falla, errorHandler traduce AppError/Prisma/Zod a JSON estable.
+10. Si algo falla, errorHandler traduce AppError/errores SQL/Zod a JSON estable.
 ```
 
 ### Formato de respuesta
@@ -141,15 +143,15 @@ Servicio
 | **Consecuencias** | Un solo lenguaje en todo el proyecto; arranque rápido; el equipo debe cuidar la organización por capas para no convertir los controladores en "todo el backend". |
 | **Mitigación** | Estructura de carpetas estricta, validación Zod y pruebas unitarias de servicios. |
 
-### ADR-02 — Prisma como ORM y SQL nativo para analítica
+### ADR-02 — Driver `postgres` y SQL parametrizado
 
 | Campo | Detalle |
 |---|---|
-| **Contexto** | Se necesita un modelo relacional claro, migraciones versionadas y consultas analíticas con `DATE_TRUNC`, `FILTER` y `AVG`. |
-| **Decisión** | Usar Prisma para el modelo, migraciones y CRUD; usar `$queryRaw` + `Prisma.sql` para los KPI. |
-| **Alternativas** | `pg` puro: más control pero más boilerplate. Knex: intermedio, pero sin cliente tipado. |
-| **Consecuencias** | El esquema queda documentado en `schema.prisma`; las consultas analíticas siguen siendo SQL legible y verificable. |
-| **Riesgo** | Prisma no expresa `CHECK`; se añaden en la migración SQL (ver `prisma/migrations/.../migration.sql`). |
+| **Contexto** | Se necesita acceso directo a PostgreSQL, SQL verificable para CRUD y analítica, y restricciones relacionales aplicadas por la base de datos. |
+| **Decisión** | Usar el paquete npm `postgres` (Postgres.js) como driver; instalar con `npm install postgres`. Las operaciones usan SQL parametrizado. No se usará Prisma ni otro ORM. |
+| **Migraciones** | Mantener DDL, índices, claves foráneas y restricciones `CHECK` en archivos SQL versionados; los scripts de migración y seed se implementan en el backend. |
+| **Consecuencias** | El esquema queda expresado en SQL y las consultas con `DATE_TRUNC`, `FILTER` y `AVG` se ejecutan directamente en PostgreSQL. |
+| **Riesgo** | El equipo mantiene las consultas y migraciones SQL; las pruebas deben cubrir consultas, transacciones y errores de integridad. |
 
 ### ADR-03 — Zod para validación
 
@@ -174,7 +176,7 @@ Servicio
 | Campo | Detalle |
 |---|---|
 | **Contexto** | El proyecto se evalúa por claridad, trazabilidad y separación de responsabilidades. |
-| **Decisión** | Router → controller → service → Prisma/cliente. |
+| **Decisión** | Router → controller → service → `postgres`/cliente externo. |
 | **Consecuencias** | Cada regla de negocio se puede probar sin HTTP; los controladores quedan triviales. |
 | **Riesgo** | Más archivos; se compensa con nombres predecibles y documentación de áreas. |
 
@@ -205,7 +207,7 @@ Servicio
 | CORS restringido | `CORS_ORIGIN` (lista separada por coma) | ✅ |
 | Límite de payload | `express.json({ limit: '1mb' })` | ✅ |
 | Validación de entrada | Zod en body/query/params | ✅ |
-| Inyección SQL | Prisma parametriza; analítica usa `Prisma.sql` | ✅ |
+| Inyección SQL | Consultas parametrizadas del driver `postgres`; no concatenar entradas | ✅ |
 | Secretos | `dotenv` + `.env` ignorado; `.env.example` ficticio | ✅ |
 | Stack traces | Solo en `development` | ✅ |
 | Autenticación | No incluida en el MVP | ⏳ Futuro |
@@ -231,8 +233,8 @@ Servicio
 | Paginación obligatoria | `page`/`limit`, máximo 100 |
 | Índices | Fechas/categoría/prioridad/estado, estado/fecha de resolución, activo/verificado |
 | Dashboard | `/api/analitica/dashboard` ejecuta los KPI en paralelo con `Promise.all` |
-| Pool de conexiones | Prisma reutiliza un pool; singleton en desarrollo |
-| Evitar N+1 | `include` explícito solo donde se necesita (detalle e historial) |
+| Pool de conexiones | Instancia singleton de `postgres` con límites configurados por entorno |
+| Evitar N+1 | Consultas SQL con `JOIN` explícitos solo donde se necesitan (detalle e historial) |
 | Reindexación | Hash para omitir embeddings sin cambios |
 
 ---
@@ -242,7 +244,7 @@ Servicio
 ```text
 Docker Compose
 ├── db        PostgreSQL 16 + volumen + healthcheck
-├── backend   Node 20 + Prisma migrate deploy + /api/health
+├── backend   Node 20 + migraciones SQL + /api/health
 ├── n8n       Flujos 1 y 2 (red interna)
 ├── qdrant    Vectores (red interna)
 └── frontend  Nginx/estático con proxy /api → backend:3000
@@ -250,7 +252,7 @@ Docker Compose
 
 - El backend escucha en `0.0.0.0:3000` dentro del contenedor.
 - Las URLs internas usan nombres de servicio (`http://n8n:5678`, `http://db:5432`), nunca `localhost`.
-- Las migraciones se aplican al arrancar (`prisma migrate deploy`); el seed se ejecuta manualmente.
+- Las migraciones SQL se aplican mediante el script del backend; el seed se ejecuta manualmente.
 - El frontend no recibe ninguna variable de n8n, Qdrant ni Gemini.
 
 ---

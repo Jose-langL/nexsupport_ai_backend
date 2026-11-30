@@ -13,8 +13,8 @@ API REST del proyecto **Next Support**. Este repositorio contiene la implementac
 |---|---|---|---|
 | Runtime | Node.js | >= 20 LTS | Ejecución del servidor y scripts |
 | Framework HTTP | Express | 4.x | Routers, middlewares, CORS, JSON |
-| ORM | Prisma | 6.x | Modelo, migraciones, cliente de consultas |
-| Base de datos | PostgreSQL | 16 | Fuente de verdad relacional |
+| Driver SQL | `postgres` (Postgres.js) | — | Conexión PostgreSQL y consultas SQL parametrizadas |
+| Base de datos | PostgreSQL | 16 | Fuente de verdad relacional; esquema y seed en SQL |
 | Validación | Zod | 3.x | Body, query y params tipados en runtime |
 | Documentación API | OpenAPI 3 + Swagger UI | — | `/api/docs` y `/api/openapi.json` |
 | Cliente HTTP | `fetch` nativo + `AbortController` | Node >= 18 | Webhooks de n8n con timeout |
@@ -27,7 +27,7 @@ API REST del proyecto **Next Support**. Este repositorio contiene la implementac
 
 - **Un solo lenguaje (JavaScript)** para frontend y backend: menos fricción para el equipo y para la evaluación.
 - **Express** es explícito y fácil de auditar: cada capa se ve en un archivo pequeño.
-- **Prisma** mantiene el esquema relacional versionado y permite SQL nativo (`$queryRaw`) para los KPI.
+- **PostgreSQL + SQL versionado** mantienen el modelo relacional y permiten verificar directamente las consultas de analítica. No se usará Prisma ni otro ORM.
 - **Zod** hace que las validaciones sean código ejecutable y no solo documentación.
 
 Las decisiones completas están en [docs/arquitectura.md](docs/arquitectura.md).
@@ -46,18 +46,15 @@ Las decisiones completas están en [docs/arquitectura.md](docs/arquitectura.md).
 ├── docker-compose.yml            # PostgreSQL + API para desarrollo local
 ├── eslint.config.js
 ├── vitest.config.js
-├── prisma/
-│   ├── schema.prisma             # 8 modelos actuales (áreas es objetivo), enums y relaciones
-│   ├── seed.js                   # Datos sintéticos de 8 semanas
-│   └── migrations/
-│       └── 20260101000000_init/
-│           └── migration.sql     # DDL, FKs, índices y CHECK
+├── database/
+│   ├── schema.sql                # Esquema PostgreSQL: nueve entidades, FKs e índices
+│   └── seed.sql                  # Datos sintéticos para desarrollo
 ├── src/
 │   ├── app.js                    # Composición de Express
 │   ├── server.js                 # Arranque y apagado ordenado
 │   ├── config/
 │   │   ├── env.js                # Validación de variables con Zod
-│   │   └── prisma.js             # Cliente Prisma singleton
+│   │   └── db.js                 # Conexión PostgreSQL (objetivo)
 │   ├── routes/                   # Un router por área funcional
 │   ├── controllers/              # Traducción HTTP -> servicio
 │   ├── services/                 # Reglas de negocio
@@ -99,9 +96,8 @@ Las decisiones completas están en [docs/arquitectura.md](docs/arquitectura.md).
 ```bash
 cp .env.example .env          # completar DATABASE_URL y URLs de n8n
 npm install
-npm run db:generate           # genera @prisma/client
-npm run db:migrate            # crea las tablas en PostgreSQL
-npm run db:seed               # carga datos sintéticos
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/schema.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/seed.sql
 npm run dev                   # API en http://localhost:3000/api
 ```
 
@@ -132,7 +128,7 @@ npm run test:watch    # modo interactivo
 npm run lint          # ESLint
 ```
 
-Las pruebas unitarias no necesitan PostgreSQL ni n8n: mockean Prisma y el cliente HTTP.
+Las pruebas unitarias no necesitan PostgreSQL ni n8n: mockean la capa de persistencia y el cliente HTTP.
 
 ---
 
@@ -146,7 +142,7 @@ Todas se validan al arrancar en `src/config/env.js`. Si falta una obligatoria, e
 | `PORT` | No | `3000` | Puerto HTTP |
 | `LOG_LEVEL` | No | `info` | Nivel de logs |
 | `CORS_ORIGIN` | No | `http://localhost:5173` | Orígenes permitidos (coma) |
-| `DATABASE_URL` | **Sí** | `postgresql://user:pass@localhost:5432/next_support?schema=public` | Conexión Prisma |
+| `DATABASE_URL` | **Sí** | `postgresql://user:pass@localhost:5432/next_support` | Conexión del driver `postgres` |
 | `N8N_WEBHOOK_RAG_URL` | **Sí** | `http://localhost:5678/webhook/rag-asistente` | Flujo 2 |
 | `N8N_WEBHOOK_INDEX_URL` | **Sí** | `http://localhost:5678/webhook/indexar-articulos` | Flujo 1 |
 | `N8N_TIMEOUT_MS` | No | `30000` | Timeout de n8n |
@@ -165,7 +161,7 @@ El backend se divide en **7 áreas técnicas**. Cada una tiene tareas con ID, ar
 | Código | Área | Responsabilidad principal | Archivos clave |
 |---|---|---|---|
 | **BE-INF** | Infraestructura y configuración | Arranque, entorno, Docker, CORS, health, logs | `src/app.js`, `src/server.js`, `src/config/`, `Dockerfile` |
-| **BE-DB** | Datos y persistencia | Modelo, migraciones, CHECK, seed, cliente Prisma | `prisma/`, `src/config/prisma.js` |
+| **BE-DB** | Datos y persistencia | Modelo relacional, SQL, restricciones, seed y driver `postgres` | `database/`, `src/config/db.js` |
 | **BE-API** | API Core | Incidentes, artículos, usuarios, categorías | `routes/`, `controllers/`, `services/incidentes`, `services/articulos`, `schemas/` |
 | **BE-RAG** | Asistente IA | Cliente n8n, estados, fuentes, historial, calificación | `src/clients/`, `services/asistente.service.js` |
 | **BE-ANA** | Analítica | KPI SQL verificables y endpoints `/analitica` | `services/analitica.service.js` |
@@ -256,9 +252,9 @@ La base relacional siempre gana: aunque Qdrant devuelva un artículo, si en Post
 ## 8. Convenciones de código
 
 1. **ESM obligatorio:** `import`/`export`, `"type": "module"` en `package.json`.
-2. **Capas:** router → controller → service → Prisma. Los controladores no contienen reglas de negocio.
+2. **Capas:** router → controller → service → repositorio SQL (`postgres`). Los controladores no contienen reglas de negocio.
 3. **Validación:** toda entrada pasa por Zod en `src/schemas/`. No se confía en el frontend.
-4. **Errores:** `AppError` con `statusCode` y `code` estable. El handler central traduce Prisma/Zod.
+4. **Errores:** `AppError` con `statusCode` y `code` estable. El handler central traduce errores de PostgreSQL y Zod.
 5. **Respuesta exitosa:** `{ "data": ... }`; listas añaden `paginacion`.
 6. **Respuesta de error:** `{ "error": { "code", "message", "details"? } }`.
 7. **Fechas:** ISO-8601 en JSON; `TIMESTAMP(3)` en PostgreSQL.

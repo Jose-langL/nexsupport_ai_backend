@@ -4,7 +4,9 @@
 > **Rama:** `docs/requisitos`
 > **Fecha:** 29/11/2026
 > **Fuente de verdad:** [`00-enunciado.txt`](00-enunciado.txt) y [`01-requisitos.md`](01-requisitos.md).
-> **Evidencia:** lectura del repositorio y `docs/`; ejecución de `npm test`, `npm run lint` y `npx prisma validate`.
+> **Evidencia del estado auditado:** lectura del repositorio y `docs/`; ejecución de `npm test`, `npm run lint` y `npx prisma validate` el 29/11/2026. Las referencias a Prisma describen el código existente durante esa auditoría, no el stack objetivo.
+
+> **Decisión documental posterior:** el backend objetivo usa PostgreSQL mediante el paquete npm `postgres` (Postgres.js), SQL parametrizado y esquema SQL. No se usará Prisma ni otro ORM. Las observaciones de brechas, incluyendo que la implementación requería migrar desde Prisma, describen exclusivamente el estado al momento de la auditoría; el modelo de base de datos vigente se documenta en `docs/base-de-datos/README.md` y `database/schema.sql`.
 > **Alcance:** este documento solo diagnostica. No modifica código de aplicación ni convierte una interpretación del código en requisito aprobado.
 > **Nota posterior:** la carpeta global `doc/` fue eliminada por decisión del equipo después de este diagnóstico. Las referencias a `doc/*.md` se conservan como evidencia histórica de lo que se leyó; esos archivos ya no existen.
 
@@ -16,7 +18,7 @@ El backend actual no es un esqueleto: es una API Express funcional con 20 endpoi
 
 La brecha principal no está en el CRUD, sino en la cadena de IA. El backend **delega embeddings, búsqueda vectorial y generación en dos webhooks de n8n**; no contiene los flujos, ni clientes de Qdrant/Gemini, ni configuración de esos servicios. Por eso RF03, RF04 y RF05 no pueden declararse implementados desde este repositorio: son **no verificables** con la evidencia disponible.
 
-La segunda brecha es de coherencia documental. `01-requisitos.md` registró como decisión del equipo Node.js **sin framework**, PostgreSQL con `pg` y validación propia; el código usa **Express, Prisma y Zod**. Ambas cosas no pueden ser ciertas al mismo tiempo. T1 fue aprobado para continuar, pero sus decisiones DE-01 a DE-03 siguen marcadas como pendientes de aval y hoy contradicen la implementación.
+La segunda brecha es de coherencia documental. En la auditoría, `01-requisitos.md` registraba como decisión del equipo Node.js **sin framework**, PostgreSQL con `pg` y validación propia; el código usaba **Express, Prisma y Zod**. T1 fue aprobado para continuar, pero sus decisiones DE-01 a DE-03 seguían marcadas como pendientes de aval y contradecían la implementación en ese momento. La decisión posterior sobre el driver se registra arriba; la migración de código sigue pendiente.
 
 ### 1.1 Hallazgos principales
 
@@ -269,7 +271,7 @@ Estas contradicciones ya estaban registradas en T1. Se repiten aquí porque el c
 | ID | Contradicción | Evidencia | Qué hay que decidir |
 |---|---|---|---|
 | **D-01** | T1 DE-01 dice Node.js **sin framework web**; el código usa Express. | `01-requisitos.md` §8; `package.json`; `src/app.js` | O se actualiza T1 para aceptar Express, o se refactoriza el servidor. `[DECISIÓN EQUIPO]` + `[PENDIENTE PROFESOR]` |
-| **D-02** | T1 DE-02 dice PostgreSQL con driver `pg`; el código usa Prisma. | `01-requisitos.md` §8; `prisma/schema.prisma` | O se actualiza T1, o se reescribe la persistencia. `[DECISIÓN EQUIPO]` |
+| **D-02** | T1 DE-02 define PostgreSQL con SQL parametrizado; el código auditado usa Prisma. | `01-requisitos.md` §8; `prisma/schema.prisma` | Decisión posterior: se mantiene PostgreSQL con el paquete `postgres`; la persistencia actual debe migrarse desde Prisma. |
 | **D-03** | T1 DE-03 dice validación propia y Zod solo si el profesor lo aprueba; el código usa Zod en todas las rutas. | `01-requisitos.md` §8; `src/schemas/` | O se aprueba Zod, o se reemplaza. `[DECISIÓN EQUIPO]` + `[PENDIENTE PROFESOR]` |
 | **D-04** | T1 propone `/api/chat`, `/calificacion` y `/efectividad-rag`; el código y `api-contract.md` usan `/api/asistente/consultar`, `/calificaciones` y `/rag`. | `01-requisitos.md` §3; `src/routes/`; `docs/api-contract.md` | T4 debe fijar una sola forma y corregir la otra. `[DECISIÓN EQUIPO]` |
 | **D-05** | La numeración RN no coincide: T1 RN-09 es la calificación 1–5; `docs/reglas-negocio.md` RN-09 son fallos de n8n/Gemini. | `01-requisitos.md` §4; `docs/reglas-negocio.md` | Unificar la tabla RN antes de T9; hoy la trazabilidad es ambigua. `[DECISIÓN EQUIPO]` |

@@ -14,7 +14,7 @@ Estas reglas no son recomendaciones: son criterios que el backend hace cumplir e
 | **RN-04** | El umbral y el `topK` son parámetros configurables y se aplican dos veces. | Servicio + n8n | Fuentes bajo el umbral se descartan; máximo `RAG_TOP_K` | #1, #2 |
 | **RN-05** | `fecha_resolucion` no puede ser anterior a `fecha_creacion`. | Servicio + `CHECK` | `400` o violación de constraint | #4 |
 | **RN-06** | La indexación es idempotente por `articulo_id` + `contenido_hash`. | Servicio + n8n | Reindexar no duplica puntos ni consume cuota innecesaria | Idempotencia |
-| **RN-07** | La calificación es un entero de 1 a 5. | Zod + `CHECK` | `400 VALIDACION_FALLIDA` | #10 |
+| **RN-07** | La calificación es un entero de 1 a 5 y cada usuario tiene una calificación por respuesta. | Validación + PostgreSQL + servicio | `400 VALIDACION_FALLIDA`; repetir la calificación actualiza la fila | #10 |
 | **RN-08** | El backend nunca expone entidades crudas ni secretos. | Servicios + `env.js` | Solo DTOs; `.env` fuera de Git | Auditoría |
 | **RN-09** | Los fallos de n8n/Gemini se manejan sin tumbar el servidor. | Cliente + servicio | `502`/`504` y `ConsultaIA = ERROR` | #8 |
 | **RN-10** | PostgreSQL es la fuente de verdad, no Qdrant. | Servicio | Toda fuente se revalida contra la BD | #6 |
@@ -52,10 +52,13 @@ if (!pregunta) throw AppError.badRequest('DESCRIPCION_VACIA', '...');
 
 ```js
 // src/services/asistente.service.js
-const articulos = await prisma.articuloConocimiento.findMany({
-  where: { id: { in: ids }, activo: true, verificado: true },
-  select: { id: true, titulo: true },
-});
+const articulos = await sql`
+  SELECT id, titulo
+  FROM articulos_conocimiento
+  WHERE id IN ${sql(ids)}
+    AND activo = true
+    AND verificado = true
+`;
 ```
 
 **Verificación:** desactivar el artículo usado en la Prueba #1 con `PATCH /api/articulos/:id/estado { "activo": false }`; repetir la consulta y comprobar que ya no aparece.
@@ -126,9 +129,9 @@ const articulos = await prisma.articuloConocimiento.findMany({
 
 ### RN-07 — Calificación 1–5
 
-**Regla:** `puntuacion` debe ser un entero entre 1 y 5; el comentario es opcional y máximo 500 caracteres.
+**Regla:** `puntuacion` debe ser un entero entre 1 y 5; el comentario es opcional y máximo 500 caracteres. PostgreSQL restringe a una fila por `(usuario_id, respuesta_id)`. Si la misma persona vuelve a calificar la respuesta, se actualizan `puntuacion`, `comentario` y `fecha`.
 
-**Implementación:** `calificarRespuestaSchema` + `CHECK calificaciones_puntuacion_check`.
+**Implementación:** `calificarRespuestaSchema`, `CHECK calificaciones_puntuacion_check` y `UNIQUE (usuario_id, respuesta_id)` en PostgreSQL; el servicio ejecuta un upsert.
 
 **Verificación:** `0`, `6` y `4.5` devuelven `400`; `5` persiste y actualiza el KPI-07.
 
@@ -136,7 +139,7 @@ const articulos = await prisma.articuloConocimiento.findMany({
 
 ### RN-08 — Sin entidades crudas ni secretos
 
-**Regla:** las respuestas usan DTOs explícitos; nunca se serializa un objeto Prisma completo con relaciones circulares. Ninguna respuesta incluye `DATABASE_URL`, `GEMINI_API_KEY`, URLs de n8n ni trazas en producción.
+**Regla:** las respuestas usan DTOs explícitos; nunca se serializan directamente filas SQL ni sus relaciones. Ninguna respuesta incluye `DATABASE_URL`, `GEMINI_API_KEY`, URLs de n8n ni trazas en producción.
 
 **Implementación:** funciones `mapIncidente`, `mapArticulo`; `errorHandler` oculta el stack si `NODE_ENV=production`.
 

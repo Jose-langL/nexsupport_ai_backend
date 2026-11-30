@@ -42,7 +42,7 @@ El enunciado llegó con varias secciones vacías. Se conservan literalmente en `
 | VAC-09 | §7 vs RF02 | La entidad `ArticuloConocimiento` tiene un campo `estado`; RF02 habla de activo y verificado. | El modelo de datos debe representar ambos criterios o justificar un enum. | `[PENDIENTE PROFESOR]` (P-07) |
 | VAC-10 | RF01 | "usuario responsable" no distingue entre quien reporta y quien atiende. | Afecta la FK de `Incidente` y los filtros por usuario. | `[PENDIENTE PROFESOR]` |
 | VAC-11 | RF06 | "tiempos promedio de atención" no define si el reloj inicia al crear o al iniciar la atención. | Afecta la fórmula SQL y el informe. | `[PENDIENTE PROFESOR]` |
-| VAC-12 | RF08 | No indica si una respuesta admite una o varias calificaciones. | Afecta el `UNIQUE` de `Calificacion`. | `[PENDIENTE PROFESOR]` |
+| VAC-12 | RF08 | No indica si un usuario puede editar una calificación ya enviada. | El modelo PostgreSQL propuesto permite una calificación por usuario y respuesta; repetirla actualiza la fila existente. Es una decisión del modelo, no una regla explícita del enunciado. | `[DECISIÓN EQUIPO]` |
 | VAC-13 | Cierre | "Calificación de tu proyecto:" quedó vacío. | No hay criterios de nota ni rúbrica. | `[PENDIENTE PROFESOR]` |
 | VAC-14 | §3/§4 | No se define autenticación de usuarios ni roles. | El MVP no puede asumir login; se declara como riesgo. | `[PENDIENTE PROFESOR]` |
 
@@ -251,9 +251,9 @@ El enunciado llegó con varias secciones vacías. Se conservan literalmente en `
 2. Al terminar, el estado es uno de `RESPONDIDA`, `SIN_RESULTADOS` o `ERROR`.
 3. Solo `RESPONDIDA` crea `RespuestaIA` y `FuenteRespuesta`; `SIN_RESULTADOS` y `ERROR` no crean respuesta inventada.
 4. `GET /api/incidentes/:id/asistencias` devuelve el historial de consultas del incidente, con estado, fecha, respuesta y fuentes cuando existan.
-5. `POST /api/respuestas/:id/calificacion` acepta `puntuacion` entera de 1 a 5 y comentario opcional; devuelve `201` y persiste la fila.
+5. `POST /api/respuestas/:id/calificacion` acepta `puntuacion` entera de 1 a 5 y comentario opcional; persiste la calificación y responde con éxito.
 6. Una puntuación fuera de rango o no entera devuelve `400` sin persistir.
-7. La unicidad de la calificación por respuesta queda `[PENDIENTE PROFESOR]` (VAC-12); si se aprueba única, un segundo `POST` debe actualizar o rechazar de forma documentada.
+7. Cada usuario tiene como máximo una calificación por respuesta (`UNIQUE (usuario_id, respuesta_id)`); un nuevo envío de la misma pareja actualiza la calificación existente, según el modelo PostgreSQL propuesto.
 
 **Endpoints:** `POST /api/chat`, `GET /api/incidentes/:id/asistencias`, `POST /api/respuestas/:id/calificacion`.
 
@@ -396,7 +396,7 @@ El enunciado no tiene una sección de RNF. Estos se desprenden de las reglas, la
 | ID | Decisión | Estado | Impacto en requisitos | Documento futuro |
 |---|---|---|---|---|
 | DE-01 | Backend Node.js 20+ con módulos ES, sin framework web; servidor `http` nativo y router propio. | `[DECISIÓN EQUIPO]` | RF01–RF08 y RN-01. | ADR en T2. |
-| DE-02 | PostgreSQL 16 con driver `pg` y SQL parametrizado; Prisma pendiente de aprobación. | `[DECISIÓN EQUIPO]` | RF01, RF02, RF06, RF08; RNF-04. | ADR en T2. |
+| DE-02 | PostgreSQL 16 con el paquete npm `postgres` (Postgres.js) y SQL parametrizado; no se usará Prisma ni otro ORM. | Definido | RF01, RF02, RF06, RF08; RNF-04. | ADR-02 en `docs/arquitectura.md`. |
 | DE-03 | Validación propia, sin librería; Zod solo si el profesor lo aprueba. | `[DECISIÓN EQUIPO]` + `[PENDIENTE PROFESOR]` | RNF-05; TF-07. | ADR en T2. |
 | DE-04 | Gemini obligatorio para embeddings y generación; OpenRouter solo como alternativa no activa. | `[DECISIÓN EQUIPO]` + `[PENDIENTE PROFESOR]` | RF03, RF04, RF05; VAC-07. | ADR en T2 y T5. |
 | DE-05 | Dos colecciones Qdrant: `articulos` (solo elegibles, única fuente) e `incidentes` (casos parecidos, nunca fuente). | `[DECISIÓN EQUIPO]` | RF03, RF04; RN-13. | ADR en T2 y T5. |
@@ -409,7 +409,7 @@ El enunciado no tiene una sección de RNF. Estos se desprenden de las reglas, la
 
 1. ¿Se aprueba Node.js 20+ sin framework en lugar de Spring Boot? (VAC-06)
 2. ¿Se aprueba Gemini obligatorio y OpenRouter solo como alternativa no activa? El enunciado nombra OpenRouter en RF03 y §11. (VAC-07)
-3. ¿Están permitidos Prisma y Zod, o se mantiene SQL con `pg` y validación propia? (DE-02, DE-03)
+3. ¿Se aprueba Zod como librería de validación? (DE-03)
 4. ¿Cuál es la lista definitiva de indicadores de la sección 6? Llegó vacía. (VAC-03)
 5. ¿El Flujo 1 lo dispara n8n leyendo del backend, o el backend lo dispara? (VAC-04)
 6. ¿Cuál es el volumen mínimo y la distribución de datos iniciales de la sección 9? (VAC-05)

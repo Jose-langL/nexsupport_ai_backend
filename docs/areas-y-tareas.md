@@ -16,7 +16,7 @@ Este documento es la fuente de verdad para repartir el trabajo del backend. Cada
 | Código | Área | Qué resuelve | Perfil dueño | Tareas | Horas |
 |---|---|---|---|---|---|
 | **BE-INF** | Infraestructura y configuración | Que el proyecto arranque igual en cualquier máquina y falle rápido si falta configuración. | Persona 1 / Persona 3 | 6 | 16 h |
-| **BE-DB** | Datos y persistencia | Modelo relacional, migraciones, restricciones, datos sintéticos y cliente Prisma. | Persona 2 | 6 | 22 h |
+| **BE-DB** | Datos y persistencia | Modelo relacional, migraciones SQL, restricciones, datos sintéticos y driver `postgres`. | Persona 2 | 6 | 22 h |
 | **BE-API** | API Core | Incidentes, artículos, validaciones, errores y documentación HTTP. | Persona 1 / Persona 4 | 10 | 31 h |
 | **BE-RAG** | Asistente IA | Puente con n8n, estados de `ConsultaIA`, validación de fuentes, historial y calificación. | Persona 3 | 8 | 26 h |
 | **BE-ANA** | Analítica | KPI calculados con SQL reproducible y endpoints del dashboard. | Persona 2 | 6 | 20 h |
@@ -43,11 +43,11 @@ Este documento es la fuente de verdad para repartir el trabajo del backend. Cada
 
 | ID | Tarea específica | Archivos / evidencia | Criterio de aceptación | Prioridad | Horas | Sprint |
 |---|---|---|---|---|---|---|
-| **BE-INF-01** | Crear `package.json` con `"type": "module"`, `engines.node >= 20`, scripts `dev`, `start`, `test`, `lint`, `db:generate`, `db:migrate`, `db:seed` y las dependencias exactas del stack. | `package.json` | `npm install` termina sin errores y `npm run dev` inicia el servidor. | Must | 2 | 1 |
+| **BE-INF-01** | Crear `package.json` con `"type": "module"`, `engines.node >= 20`, scripts `dev`, `start`, `test`, `lint`, `db:migrate`, `db:seed` y las dependencias exactas del stack, incluido `postgres`. | `package.json` | `npm install` termina sin errores y `npm run dev` inicia el servidor. | Must | 2 | 1 |
 | **BE-INF-02** | Implementar `src/config/env.js` con un esquema Zod para `NODE_ENV`, `PORT`, `LOG_LEVEL`, `CORS_ORIGIN`, `DATABASE_URL`, las dos URLs de n8n, `N8N_TIMEOUT_MS`, `RAG_SIMILARITY_THRESHOLD` y `RAG_TOP_K`; exportar `env` y `corsOrigins`. | `src/config/env.js`, `.env.example`, `.gitignore` | Si falta `DATABASE_URL` el proceso termina con mensaje claro; `.env` no está versionado. | Must | 3 | 1 |
 | **BE-INF-03** | Componer `src/app.js` en este orden: `helmet` → `cors` restringido → `express.json({ limit: '1mb' })` → `morgan` → Swagger → routers → `notFound` → `errorHandler`. | `src/app.js` | Una petición a una ruta inexistente devuelve `404` con `{ error: { code: "RUTA_NO_ENCONTRADA" } }`. | Must | 3 | 1 |
-| **BE-INF-04** | Implementar `src/server.js` con escucha en `env.PORT`, cierre ordenado ante `SIGINT`/`SIGTERM`, `server.close()` y `prisma.$disconnect()`. | `src/server.js` | `Ctrl+C` cierra sin dejar el proceso colgado ni conexiones abiertas. | Must | 2 | 1 |
-| **BE-INF-05** | Crear `Dockerfile` (Node 20 alpine, `prisma generate`, `migrate deploy` al arrancar) y `docker-compose.yml` con PostgreSQL 16, `healthcheck` y `depends_on: condition: service_healthy`. | `Dockerfile`, `docker-compose.yml` | `docker compose up --build` deja `db` saludable y `backend` respondiendo `/api/health`. | Must | 4 | 1 |
+| **BE-INF-04** | Implementar `src/server.js` con escucha en `env.PORT`, cierre ordenado ante `SIGINT`/`SIGTERM`, `server.close()` y cierre del cliente con `sql.end()`. | `src/server.js` | `Ctrl+C` cierra sin dejar el proceso colgado ni conexiones abiertas. | Must | 2 | 1 |
+| **BE-INF-05** | Crear `Dockerfile` (Node 20 alpine y migraciones SQL al arrancar) y `docker-compose.yml` con PostgreSQL 16, `healthcheck` y `depends_on: condition: service_healthy`. | `Dockerfile`, `docker-compose.yml` | `docker compose up --build` deja `db` saludable y `backend` respondiendo `/api/health`. | Must | 4 | 1 |
 | **BE-INF-06** | Implementar `GET /api/health` con `SELECT 1` a PostgreSQL, `uptime` y timestamp; devolver `503` con código `DB_NO_DISPONIBLE` si la BD no responde. | `controllers/health.controller.js`, `routes/health.routes.js` | `curl /api/health` devuelve `200` con `database: "ok"`; al apagar la BD devuelve `503`. | Should | 2 | 1 |
 
 ---
@@ -56,11 +56,11 @@ Este documento es la fuente de verdad para repartir el trabajo del backend. Cada
 
 | ID | Tarea específica | Archivos / evidencia | Criterio de aceptación | Prioridad | Horas | Sprint |
 |---|---|---|---|---|---|---|
-| **BE-DB-01** | Modelar en `prisma/schema.prisma` las 8 tablas (`usuarios`, `categorias`, `incidentes`, `articulos_conocimiento`, `consultas_ia`, `respuestas_ia`, `fuentes_respuesta`, `calificaciones`) con enums `Prioridad`, `EstadoIncidente`, `EstadoConsultaIA`, `@map` a `snake_case` y `onDelete: Restrict`. | `prisma/schema.prisma` | `npx prisma validate` pasa; el diagrama ER coincide con las 8 tablas. | Must | 4 | 1 |
-| **BE-DB-02** | Escribir la migración SQL inicial con los 3 tipos enum, las 8 tablas, `SERIAL`, `TIMESTAMP(3)`, `DECIMAL(5,4)` y `SMALLINT` donde corresponde. | `prisma/migrations/20260101000000_init/migration.sql` | `npx prisma migrate deploy` crea la base desde cero sin errores. | Must | 4 | 1 |
-| **BE-DB-03** | Añadir claves foráneas `ON DELETE RESTRICT`, únicos (`correo`, `nombre` de categoría, `consulta_id`) e índices: `incidentes(fecha_creacion, categoria_id, prioridad, estado)`, `incidentes(estado, fecha_resolucion)`, `articulos(activo, verificado)`, `consultas(incidente_id, fecha)`, `fuentes(respuesta_id, articulo_id)`. | Migración SQL | `\di` en `psql` muestra los índices; los `JOIN` del dashboard los usan. | Must | 4 | 1 |
+| **BE-DB-01** | Mantener en SQL las 9 tablas (`areas`, `usuarios`, `categorias`, `incidentes`, `articulos_conocimiento`, `consultas_ia`, `respuestas_ia`, `fuentes_respuesta`, `calificaciones`), relaciones y restricciones conforme a las entidades propuestas. | `database/schema.sql` | El DDL y el diagrama ER coinciden con las nueve tablas y sus relaciones. | Must | 4 | 1 |
+| **BE-DB-02** | Mantener el esquema inicial PostgreSQL con identificadores `BIGSERIAL`, fechas `TIMESTAMPTZ`/`TIMESTAMP(3)`, similitud `NUMERIC(5,4)` y restricciones declaradas. | `database/schema.sql` | El script crea el esquema completo en una base PostgreSQL vacía. | Must | 4 | 1 |
+| **BE-DB-03** | Mantener claves foráneas, restricciones `UNIQUE` y los índices definidos en el esquema, incluidos índices para filtros de incidentes, resolución, usuarios, elegibilidad de artículos, historial IA y fuentes por artículo. | `database/schema.sql` | La inspección en `psql` confirma las claves e índices declarados. | Must | 4 | 1 |
 | **BE-DB-04** | Añadir `CHECK` de negocio: `fecha_resolucion >= fecha_creacion`, `similitud BETWEEN 0 AND 1`, `puntuacion BETWEEN 1 AND 5`; probar con `INSERT` inválidos que la BD los rechaza. | Migración SQL + captura de error | Los 3 `INSERT` inválidos fallan con violación de constraint. | Must | 3 | 1 |
-| **BE-DB-05** | Construir `prisma/seed.js` con 5 categorías, 8 usuarios, 40 incidentes en 8 semanas, 14 artículos (12 elegibles + 1 inactivo + 1 no verificado), 5 consultas, 3 respuestas, 2 calificaciones y fechas coherentes. | `prisma/seed.js`, salida de `npm run db:seed` | `SELECT COUNT(*)` devuelve los conteos esperados; hay incidentes en al menos 6 semanas distintas. | Must | 5 | 1 |
+| **BE-DB-05** | Mantener el seed SQL de desarrollo con las entidades y relaciones del esquema, incluyendo categorías, áreas, usuarios, incidentes y artículos elegibles/no elegibles. | `database/seed.sql` | El seed carga sin violar FKs ni restricciones; las secuencias quedan listas para nuevos IDs. | Must | 5 | 1 |
 | **BE-DB-06** | Documentar y ejecutar consultas de integridad (`huérfanos`, fechas invertidas, artículos elegibles) y `EXPLAIN ANALYZE` de los 3 KPI principales; guardar la salida como evidencia. | `docs/evidencias/sql-integridad.md` | Las 3 consultas devuelven 0 filas inválidas y los planes muestran uso de índices. | Should | 2 | 1 |
 
 ---
@@ -93,7 +93,7 @@ Este documento es la fuente de verdad para repartir el trabajo del backend. Cada
 | **BE-RAG-05** | Implementar `filtrarFuentesValidas`: deduplicar por `articuloId`, descartar `similitud < umbral`, consultar PostgreSQL con `activo = true AND verificado = true`, ordenar desc y recortar a `RAG_TOP_K`. | `services/asistente.service.js` | Un artículo desactivado nunca aparece en la respuesta (Prueba #6); el máximo de fuentes es `topK`. | Must | 4 | 2 |
 | **BE-RAG-06** | Implementar la máquina de estados: `PENDIENTE → RESPONDIDA` (con fuentes), `PENDIENTE → SIN_RESULTADOS` (sin fuentes, sin inventar) y `PENDIENTE → ERROR` (fallo externo); persistir `RespuestaIA` y `FuenteRespuesta` solo en `RESPONDIDA`. | `services/asistente.service.js` | Los tres caminos dejan el estado correcto y `SIN_RESULTADOS` no crea respuesta. | Must | 4 | 2 |
 | **BE-RAG-07** | Implementar `GET /api/incidentes/:id/asistencias` (cronológico, con pregunta, estado, respuesta, fuentes y calificaciones) y `POST /api/respuestas/:id/calificaciones` (1–5 + comentario opcional). | `services/asistente.service.js`, `routes/` | El historial devuelve las consultas en orden; una nota `6` devuelve `400` (Pruebas #9 y #10). | Must | 4 | 2 |
-| **BE-RAG-08** | Escribir pruebas de los 4 caminos RAG (vacío, sin fuentes, error, éxito) con Prisma y n8n mockeados, y capturar evidencias de las pruebas #6, #7, #8 y #10. | `tests/unit/asistente.service.test.js`, `docs/evidencias/` | `npm test` cubre los 4 caminos; las evidencias muestran filas y respuestas HTTP. | Must | 3 | 2 |
+| **BE-RAG-08** | Escribir pruebas de los 4 caminos RAG (vacío, sin fuentes, error, éxito) con la capa SQL y n8n mockeadas, y capturar evidencias de las pruebas #6, #7, #8 y #10. | `tests/unit/asistente.service.test.js`, `docs/evidencias/` | `npm test` cubre los 4 caminos; las evidencias muestran filas y respuestas HTTP. | Must | 3 | 2 |
 
 ---
 
@@ -101,7 +101,7 @@ Este documento es la fuente de verdad para repartir el trabajo del backend. Cada
 
 | ID | Tarea específica | Archivos / evidencia | Criterio de aceptación | Prioridad | Horas | Sprint |
 |---|---|---|---|---|---|---|
-| **BE-ANA-01** | Construir `whereIncidentes` y `whereConsultas` con `Prisma.sql`/`Prisma.join` (nunca concatenación de strings) para fechas, categoría y prioridad. | `services/analitica.service.js` | Un filtro con `prioridad=CRITICA` no rompe la consulta y no permite inyección SQL. | Must | 3 | 3 |
+| **BE-ANA-01** | Construir consultas parametrizadas para fechas, categoría y prioridad (nunca concatenar entradas en SQL) en `whereIncidentes` y `whereConsultas`. | `services/analitica.service.js` | Un filtro con `prioridad=CRITICA` no rompe la consulta y no permite inyección SQL. | Must | 3 | 3 |
 | **BE-ANA-02** | Implementar KPI-01/02/03 en una consulta: total, distribución por estado, `%` de resolución y promedio de horas con `FILTER`, `AVG` y `ROUND`. | `services/analitica.service.js` | Los valores coinciden con `SELECT` directos en `psql`. | Must | 4 | 3 |
 | **BE-ANA-03** | Implementar KPI-04 (tendencia semanal con `DATE_TRUNC('week', ...)`) y KPI-05 (ranking de categorías con porcentaje). | `services/analitica.service.js` | La serie semanal coincide punto a punto con SQL (Prueba #5). | Must | 4 | 3 |
 | **BE-ANA-04** | Implementar KPI-06 (efectividad RAG por estado de `ConsultaIA`) y KPI-07 (promedio e histograma de calificaciones 1–5). | `services/analitica.service.js` | El promedio y el histograma coinciden con `SELECT` sobre `calificaciones`. | Must | 3 | 3 |
@@ -116,7 +116,7 @@ Este documento es la fuente de verdad para repartir el trabajo del backend. Cada
 |---|---|---|---|---|---|---|
 | **BE-QA-01** | Configurar Vitest con `environment: node`, `setupFiles: tests/setup.js` y scripts `test`/`test:watch`; ESLint con flat config. | `vitest.config.js`, `tests/setup.js`, `eslint.config.js` | `npm test` y `npm run lint` ejecutan sin configuración manual. | Must | 2 | 1 |
 | **BE-QA-02** | Escribir pruebas de esquemas: descripción vacía, puntuación fuera de 1–5, rango de fechas invertido y paginación por defecto. | `tests/unit/schemas.test.js` | Los 4 casos fallan/pasan como se espera. | Must | 2 | 1 |
-| **BE-QA-03** | Escribir pruebas de servicio con mocks de Prisma/n8n: descripción vacía no llama a n8n, sin fuentes → `SIN_RESULTADOS`, fallo de n8n → `ERROR`, éxito → `RESPONDIDA` y fuentes persistidas. | `tests/unit/asistente.service.test.js` | Los 4 caminos quedan cubiertos. | Must | 4 | 2 |
+| **BE-QA-03** | Escribir pruebas de servicio con mocks de persistencia SQL/n8n: descripción vacía no llama a n8n, sin fuentes → `SIN_RESULTADOS`, fallo de n8n → `ERROR`, éxito → `RESPONDIDA` y fuentes persistidas. | `tests/unit/asistente.service.test.js` | Los 4 caminos quedan cubiertos. | Must | 4 | 2 |
 | **BE-QA-04** | Escribir una prueba de integración con Supertest y base de pruebas: crear incidente, listar con filtro y cambiar estado. | `tests/integration/incidentes.test.js` | La prueba corre contra PostgreSQL de test y limpia sus datos. | Should | 3 | 3 |
 | **BE-QA-05** | Armar la colección Postman con carpetas RF01, RF02, RF04/RF05, RF06/RF07 y RF08; incluir ejemplos de éxito y error. | `docs/postman/next-support.postman_collection.json` | La colección se importa y ejecuta contra `localhost:3000`. | Must | 3 | 2 |
 | **BE-QA-06** | Capturar evidencias de las pruebas #6, #7, #8 y #10: artículo desactivado excluido, descripción vacía sin ejecución en n8n, n8n caído → `ERROR`, calificación persistida y KPI actualizado. | `docs/evidencias/pruebas-backend.md` | Cada prueba tiene request, response, fila en BD y captura. | Must | 3 | 3 |
@@ -130,7 +130,7 @@ Este documento es la fuente de verdad para repartir el trabajo del backend. Cada
 |---|---|---|---|---|---|---|
 | **BE-DOC-01** | Mantener `README.md` con stack, estructura, arranque local/Docker, variables y tabla de endpoints. | `README.md` | Un integrante nuevo puede levantar la API siguiendo solo el README. | Must | 3 | 1 |
 | **BE-DOC-02** | Mantener `docs/api-contract.md` y `docs/reglas-negocio.md` sincronizados con los esquemas Zod y las rutas reales. | `docs/` | No hay endpoint sin contrato ni regla sin código que la aplique. | Must | 3 | 2 |
-| **BE-DOC-03** | Documentar la arquitectura y las decisiones (Node/Express/Prisma/Zod/fetch) en `docs/arquitectura.md` con ADRs. | `docs/arquitectura.md` | Cada decisión tiene contexto, alternativa descartada y consecuencia. | Must | 3 | 2 |
+| **BE-DOC-03** | Documentar la arquitectura y las decisiones (Node/Express/`postgres`/Zod/fetch) en `docs/arquitectura.md` con ADRs. | `docs/arquitectura.md` | Cada decisión tiene contexto, alternativa descartada y consecuencia. | Must | 3 | 2 |
 | **BE-DOC-04** | Registrar en `AI_USAGE.md` las herramientas usadas, qué sugirió la IA y qué revisó/corrigió el equipo por sprint. | `/AI_USAGE.md` | Hay una entrada por sprint y por integrante. | Must | 2 | 1-3 |
 | **BE-DOC-05** | (Obsoleto) Sincronizar los documentos globales que vivían en `doc/`. | — | La carpeta `doc/` fue eliminada por decisión del equipo el 29/11/2026; la documentación vigente está en `docs/`. | — | 3 | 3 |
 

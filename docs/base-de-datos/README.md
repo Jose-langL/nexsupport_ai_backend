@@ -1,238 +1,120 @@
-# Modelo de base de datos — Next Support
+# Base de datos — Next Support
 
-> **Estado:** modelo objetivo definido por las entidades de `docs/02-brechas.md` y el DDL acordado para el proyecto.
-> **Motor:** PostgreSQL.
-> **Alcance:** describe las ocho tablas, sus columnas, restricciones y relaciones. No afirma que este modelo ya esté aplicado en migraciones o Prisma.
+> **Motor obligatorio:** PostgreSQL 16. **Acceso:** SQL parametrizado mediante el driver `postgres` (Postgres.js). **No se usará Prisma ni otro ORM.**
+>
+> **Fuente de verdad del modelo físico:** [`database/schema.sql`](../../database/schema.sql). Los datos sintéticos están en [`database/seed.sql`](../../database/seed.sql). Ambos archivos describen PostgreSQL y el modelo de nueve entidades que se usa en esta documentación.
 
-## 1. Entidades y reglas
+## 1. Alcance y convenciones
 
-### `usuarios`
+Este documento describe el modelo relacional propuesto para Next Support y sirve de referencia para requisitos, reglas de negocio y contrato de API. Las tablas, nombres de columnas, claves foráneas, restricciones e índices deben mantenerse alineados con `database/schema.sql`.
 
-Almacena las cuentas y su área como texto. El correo es único y debe persistirse en minúsculas. `password_hash` contiene únicamente el hash de la contraseña; `rol` admite `ADMINISTRADOR` o `USUARIO` y por defecto es `USUARIO`. `activo` permite deshabilitar cuentas sin eliminarlas.
+- PostgreSQL es la fuente de verdad relacional; Qdrant solo sirve para recuperar candidatos semánticos.
+- Los identificadores y nombres de columnas SQL usan `snake_case`; la API puede exponer DTOs en `camelCase`.
+- Las relaciones se implementan con claves foráneas y `ON DELETE RESTRICT` cuando se requiere conservar historial.
+- Las consultas de aplicación deben parametrizar valores. Los cambios al esquema se mantienen como SQL versionado; no se modela ni genera esquema con ORM.
+- `schema.sql` crea el esquema y `seed.sql` carga datos de desarrollo. Aún no hay una secuencia de migraciones incrementales documentada.
 
-| Columna | Tipo | Regla |
+## 2. Entidades
+
+El modelo relacional tiene nueve tablas. Se mantienen las entidades de dominio ya propuestas y se incluyen `areas` para la relación organizacional del usuario y `usuario_id` en `calificaciones` para identificar quién calificó.
+
+| Tabla / entidad | Propósito y campos principales | Integridad definida en PostgreSQL |
 |---|---|---|
-| `id` | `BIGSERIAL` | PK |
-| `nombre` | `VARCHAR(100)` | NOT NULL |
-| `correo` | `VARCHAR(150)` | NOT NULL, único, minúsculas |
-| `password_hash` | `VARCHAR(100)` | NOT NULL |
-| `rol` | `VARCHAR(20)` | NOT NULL, default `USUARIO`; `ADMINISTRADOR` o `USUARIO` |
-| `area` | `VARCHAR(100)` | NOT NULL, texto libre |
-| `activo` | `BOOLEAN` | NOT NULL, default `TRUE` |
-| `fecha_creacion` | `TIMESTAMPTZ` | NOT NULL, default `CURRENT_TIMESTAMP` |
+| `areas` | Área organizacional: `id`, `nombre`, `descripcion`, `activo`, `creado_en`. | `nombre` único; `activo` por defecto verdadero. |
+| `usuarios` | Cuenta: `nombre`, `correo`, `password_hash`, `rol`, `area_id`, `activo`, `creado_en`. | Correo único y en minúsculas; rol `ADMINISTRADOR` o `USUARIO`; FK a `areas`. |
+| `categorias` | Catálogo de incidentes: `nombre`, `descripcion`. | `nombre` único. |
+| `incidentes` | Reporte: título, descripción, categoría, prioridad, estado, fechas y usuario responsable. | FKs a categoría y usuario; prioridad y estado restringidos; fecha de resolución no anterior a creación y obligatoria para estados `RESUELTO`/`CERRADO`. |
+| `articulos_conocimiento` | Solución técnica: título, problema, síntomas, causa, solución, fechas, banderas de estado, hash, fecha de indexación y autor. | FK a usuario autor; hash único; fecha de actualización no anterior a creación. |
+| `consultas_ia` | Consulta asociada a incidente y usuario, pregunta, fecha y estado. | FKs a incidente y usuario; estado restringido a `PENDIENTE`, `RESPONDIDA`, `SIN_RESULTADOS` o `ERROR`. |
+| `respuestas_ia` | Texto y fecha de respuesta de una consulta. | FK a consulta; una respuesta como máximo por consulta. |
+| `fuentes_respuesta` | Artículos usados para fundamentar una respuesta y su similitud. | FKs a respuesta y artículo; similitud entre 0 y 1; artículo no repetido dentro de la misma respuesta. |
+| `calificaciones` | Puntuación, comentario, fecha y usuario que califica una respuesta. | FKs a respuesta y usuario; puntuación de 1 a 5; una calificación por usuario y respuesta. |
 
-### `categorias`
-
-Catálogo de categorías de incidentes. `nombre` es único.
-
-| Columna | Tipo | Regla |
-|---|---|---|
-| `id` | `BIGSERIAL` | PK |
-| `nombre` | `VARCHAR(80)` | NOT NULL, único |
-| `descripcion` | `TEXT` | Opcional |
-
-### `incidentes`
-
-Cada incidente pertenece a una categoría y a un usuario. Las referencias usan `ON DELETE RESTRICT` para conservar la integridad histórica. Los estados `RESUELTO` y `CERRADO` requieren fecha de resolución.
-
-| Columna | Tipo | Regla |
-|---|---|---|
-| `id` | `BIGSERIAL` | PK |
-| `titulo` | `VARCHAR(200)` | NOT NULL |
-| `descripcion` | `TEXT` | NOT NULL |
-| `categoria_id` | `BIGINT` | NOT NULL, FK `categorias(id)` |
-| `prioridad` | `VARCHAR(20)` | `BAJA`, `MEDIA`, `ALTA` o `CRITICA` |
-| `estado` | `VARCHAR(20)` | `ABIERTO`, `EN_PROGRESO`, `RESUELTO` o `CERRADO` |
-| `fecha_creacion` | `TIMESTAMPTZ` | NOT NULL, default `CURRENT_TIMESTAMP` |
-| `fecha_resolucion` | `TIMESTAMPTZ` | Opcional; no anterior a la creación |
-| `usuario_id` | `BIGINT` | NOT NULL, FK `usuarios(id)` |
-
-### `articulos_conocimiento`
-
-Guarda el contenido de conocimiento, su estado de publicación/verificación y el seguimiento de indexación. `contenido_hash` evita duplicar contenido idéntico.
-
-| Columna | Tipo | Regla |
-|---|---|---|
-| `id` | `BIGSERIAL` | PK |
-| `titulo` | `VARCHAR(200)` | NOT NULL |
-| `problema`, `sintomas`, `causa`, `solucion` | `TEXT` | NOT NULL |
-| `fecha_creacion` | `TIMESTAMPTZ` | NOT NULL, default `CURRENT_TIMESTAMP` |
-| `fecha_actualizacion` | `TIMESTAMPTZ` | NOT NULL, no anterior a creación |
-| `activo` | `BOOLEAN` | NOT NULL, default `TRUE` |
-| `verificado` | `BOOLEAN` | NOT NULL, default `FALSE` |
-| `contenido_hash` | `VARCHAR(64)` | NOT NULL, único |
-| `indexado_en` | `TIMESTAMPTZ` | Opcional; fecha de indexación |
-| `autor_id` | `BIGINT` | NOT NULL, FK `usuarios(id)` |
-
-### `consultas_ia`
-
-Registra la pregunta y el resultado de procesamiento para un incidente y usuario.
-
-| Columna | Tipo | Regla |
-|---|---|---|
-| `id` | `BIGSERIAL` | PK |
-| `incidente_id` | `BIGINT` | NOT NULL, FK `incidentes(id)` |
-| `usuario_id` | `BIGINT` | NOT NULL, FK `usuarios(id)` |
-| `pregunta` | `TEXT` | NOT NULL |
-| `fecha` | `TIMESTAMPTZ` | NOT NULL, default `CURRENT_TIMESTAMP` |
-| `estado` | `VARCHAR(20)` | `PENDIENTE`, `RESPONDIDA`, `SIN_RESULTADOS` o `ERROR` |
-
-### `respuestas_ia`
-
-Una consulta puede tener como máximo una respuesta, garantizado por la unicidad de `consulta_id`.
-
-| Columna | Tipo | Regla |
-|---|---|---|
-| `id` | `BIGSERIAL` | PK |
-| `consulta_id` | `BIGINT` | NOT NULL, FK `consultas_ia(id)`, único |
-| `respuesta` | `TEXT` | NOT NULL |
-| `fecha` | `TIMESTAMPTZ` | NOT NULL, default `CURRENT_TIMESTAMP` |
-
-### `fuentes_respuesta`
-
-Asocia los artículos usados como fuente con cada respuesta. La similitud está entre 0 y 1; un artículo no se repite como fuente dentro de una misma respuesta.
-
-| Columna | Tipo | Regla |
-|---|---|---|
-| `id` | `BIGSERIAL` | PK |
-| `respuesta_id` | `BIGINT` | NOT NULL, FK `respuestas_ia(id)` |
-| `articulo_id` | `BIGINT` | NOT NULL, FK `articulos_conocimiento(id)` |
-| `similitud` | `NUMERIC(5,4)` | NOT NULL, CHECK entre 0 y 1 |
-
-Restricción única: `(respuesta_id, articulo_id)`.
-
-### `calificaciones`
-
-Registra una calificación por respuesta. Según el DDL acordado, la unicidad es por `respuesta_id`: una respuesta tiene una sola calificación en total, aunque se guarda también quién la emitió.
-
-| Columna | Tipo | Regla |
-|---|---|---|
-| `id` | `BIGSERIAL` | PK |
-| `respuesta_id` | `BIGINT` | NOT NULL, FK `respuestas_ia(id)`, único |
-| `usuario_id` | `BIGINT` | NOT NULL, FK `usuarios(id)` |
-| `puntuacion` | `SMALLINT` | NOT NULL, CHECK entre 1 y 5 |
-| `comentario` | `TEXT` | Opcional |
-| `fecha` | `TIMESTAMPTZ` | NOT NULL, default `CURRENT_TIMESTAMP` |
-
-## 2. Relaciones
+### 2.1 Relaciones
 
 ```text
+areas 1 ─── N usuarios
 usuarios 1 ─── N incidentes
 categorias 1 ─── N incidentes
-usuarios 1 ─── N articulos_conocimiento (autor)
-incidentes 1 ─── N consultas_ia
 usuarios 1 ─── N consultas_ia
+incidentes 1 ─── N consultas_ia
 consultas_ia 1 ─── 0..1 respuestas_ia
 respuestas_ia 1 ─── N fuentes_respuesta
 articulos_conocimiento 1 ─── N fuentes_respuesta
-respuestas_ia 1 ─── 0..1 calificaciones
+respuestas_ia 1 ─── N calificaciones
 usuarios 1 ─── N calificaciones
+usuarios 1 ─── N articulos_conocimiento (autor)
 ```
 
-Todas las claves foráneas usan `ON DELETE RESTRICT`, según el DDL entregado. Esto evita borrar entidades referenciadas y perder trazabilidad.
+`categorias` clasifica incidentes; `areas` representa la unidad organizacional de un usuario. No son el mismo catálogo.
 
-## 3. DDL de referencia
+## 3. Reglas que deben reflejarse en SQL y servicios
+
+1. Solo artículos con `activo = TRUE` y `verificado = TRUE` pueden aceptarse como fuentes, aunque Qdrant los devuelva.
+2. `consultas_ia.estado` conserva el resultado auditable del proceso. Solo una consulta respondida debe tener una fila en `respuestas_ia`; la relación uno a cero/uno está respaldada por la unicidad de `respuestas_ia.consulta_id`.
+3. Una persona puede calificar respuestas distintas, pero no duplicar su calificación sobre una misma respuesta. El índice único es `(usuario_id, respuesta_id)`; una nueva calificación de la misma pareja debe actualizar la fila existente.
+4. Un usuario o área inactivos se conservan para el historial. `usuarios.activo` forma parte de la elegibilidad de acceso. La política para usuarios cuyo `area` está inactiva debe resolverse con autenticación.
+5. No se devuelve una fila SQL directamente desde la API; los servicios construyen DTOs.
+
+## 4. Índices declarados
+
+`schema.sql` crea índices para filtros analíticos de incidentes (`fecha_creacion`, `categoria_id`, `prioridad`, `estado`), resolución (`estado`, `fecha_resolucion`), incidentes por usuario, selección de artículos elegibles, historial por incidente y fecha, consultas por usuario, y búsqueda de fuentes por artículo. Las restricciones `UNIQUE` también crean índices únicos para sus claves.
+
+## 5. Uso del esquema y seed
+
+La inicialización documentada para una base PostgreSQL vacía es:
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/schema.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/seed.sql
+```
+
+`seed.sql` comienza con `TRUNCATE ... RESTART IDENTITY CASCADE`; por tanto, es un seed destructivo para las tablas incluidas y debe usarse solo en una base de desarrollo o de pruebas que se pueda limpiar.
+
+Los `password_hash` del seed son marcadores ficticios y no son credenciales válidas. No deben usarse para autenticación real.
+
+## 6. Verificación del modelo
+
+Ejecutar en PostgreSQL después de cargar el esquema y el seed:
 
 ```sql
-CREATE TABLE usuarios (
-    id              BIGSERIAL PRIMARY KEY,
-    nombre          VARCHAR(100) NOT NULL,
-    correo          VARCHAR(150) NOT NULL,
-    password_hash   VARCHAR(100) NOT NULL,
-    rol             VARCHAR(20) NOT NULL DEFAULT 'USUARIO'
-                    CHECK (rol IN ('ADMINISTRADOR', 'USUARIO')),
-    area            VARCHAR(100) NOT NULL,
-    activo          BOOLEAN NOT NULL DEFAULT TRUE,
-    fecha_creacion  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_usuarios_correo UNIQUE (correo),
-    CONSTRAINT chk_usuarios_correo_minusculas CHECK (correo = LOWER(correo))
-);
+-- Nueve tablas esperadas
+SELECT COUNT(*)
+FROM information_schema.tables
+WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
 
-CREATE TABLE categorias (
-    id          BIGSERIAL PRIMARY KEY,
-    nombre      VARCHAR(80) NOT NULL,
-    descripcion TEXT,
-    CONSTRAINT uq_categorias_nombre UNIQUE (nombre)
-);
+-- Usuarios sin área válida
+SELECT COUNT(*)
+FROM usuarios u LEFT JOIN areas a ON a.id = u.area_id
+WHERE a.id IS NULL;
 
-CREATE TABLE incidentes (
-    id               BIGSERIAL PRIMARY KEY,
-    titulo           VARCHAR(200) NOT NULL,
-    descripcion      TEXT NOT NULL,
-    categoria_id     BIGINT NOT NULL REFERENCES categorias(id) ON DELETE RESTRICT,
-    prioridad        VARCHAR(20) NOT NULL CHECK (prioridad IN ('BAJA', 'MEDIA', 'ALTA', 'CRITICA')),
-    estado           VARCHAR(20) NOT NULL CHECK (estado IN ('ABIERTO', 'EN_PROGRESO', 'RESUELTO', 'CERRADO')),
-    fecha_creacion   TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    fecha_resolucion TIMESTAMPTZ NULL,
-    usuario_id       BIGINT NOT NULL REFERENCES usuarios(id) ON DELETE RESTRICT,
-    CONSTRAINT chk_incidente_fechas CHECK (fecha_resolucion IS NULL OR fecha_resolucion >= fecha_creacion),
-    CONSTRAINT chk_incidente_resuelto_con_fecha CHECK (estado NOT IN ('RESUELTO', 'CERRADO') OR fecha_resolucion IS NOT NULL)
-);
+-- Calificaciones duplicadas por persona y respuesta
+SELECT usuario_id, respuesta_id, COUNT(*)
+FROM calificaciones
+GROUP BY usuario_id, respuesta_id
+HAVING COUNT(*) > 1;
 
-CREATE TABLE articulos_conocimiento (
-    id                  BIGSERIAL PRIMARY KEY,
-    titulo              VARCHAR(200) NOT NULL,
-    problema            TEXT NOT NULL,
-    sintomas            TEXT NOT NULL,
-    causa               TEXT NOT NULL,
-    solucion            TEXT NOT NULL,
-    fecha_creacion      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    fecha_actualizacion TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    activo              BOOLEAN NOT NULL DEFAULT TRUE,
-    verificado          BOOLEAN NOT NULL DEFAULT FALSE,
-    contenido_hash      VARCHAR(64) NOT NULL,
-    indexado_en         TIMESTAMPTZ NULL,
-    autor_id            BIGINT NOT NULL REFERENCES usuarios(id) ON DELETE RESTRICT,
-    CONSTRAINT uq_articulos_contenido_hash UNIQUE (contenido_hash),
-    CONSTRAINT chk_articulo_fechas CHECK (fecha_actualizacion >= fecha_creacion)
-);
-
-CREATE TABLE consultas_ia (
-    id           BIGSERIAL PRIMARY KEY,
-    incidente_id BIGINT NOT NULL REFERENCES incidentes(id) ON DELETE RESTRICT,
-    usuario_id   BIGINT NOT NULL REFERENCES usuarios(id) ON DELETE RESTRICT,
-    pregunta     TEXT NOT NULL,
-    fecha        TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    estado       VARCHAR(20) NOT NULL CHECK (estado IN ('PENDIENTE', 'RESPONDIDA', 'SIN_RESULTADOS', 'ERROR'))
-);
-
-CREATE TABLE respuestas_ia (
-    id          BIGSERIAL PRIMARY KEY,
-    consulta_id BIGINT NOT NULL REFERENCES consultas_ia(id) ON DELETE RESTRICT,
-    respuesta   TEXT NOT NULL,
-    fecha       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_respuestas_consulta UNIQUE (consulta_id)
-);
-
-CREATE TABLE fuentes_respuesta (
-    id           BIGSERIAL PRIMARY KEY,
-    respuesta_id BIGINT NOT NULL REFERENCES respuestas_ia(id) ON DELETE RESTRICT,
-    articulo_id  BIGINT NOT NULL REFERENCES articulos_conocimiento(id) ON DELETE RESTRICT,
-    similitud    NUMERIC(5,4) NOT NULL CHECK (similitud >= 0 AND similitud <= 1),
-    CONSTRAINT uq_fuente_respuesta_articulo UNIQUE (respuesta_id, articulo_id)
-);
-
-CREATE TABLE calificaciones (
-    id           BIGSERIAL PRIMARY KEY,
-    respuesta_id BIGINT NOT NULL REFERENCES respuestas_ia(id) ON DELETE RESTRICT,
-    usuario_id   BIGINT NOT NULL REFERENCES usuarios(id) ON DELETE RESTRICT,
-    puntuacion   SMALLINT NOT NULL CHECK (puntuacion BETWEEN 1 AND 5),
-    comentario   TEXT,
-    fecha        TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_calificacion_respuesta UNIQUE (respuesta_id)
-);
+-- Puntuaciones fuera del rango permitido (debe devolver cero)
+SELECT COUNT(*) FROM calificaciones WHERE puntuacion NOT BETWEEN 1 AND 5;
 ```
 
-## 4. Notas de implementación
+La primera consulta debe devolver `9`; las demás deben devolver cero (la consulta de duplicados no debe devolver filas).
 
-- El esquema anterior define el **modelo esperado**. Antes de afirmar que está desplegado, se debe contrastar con `prisma/schema.prisma` y las migraciones vigentes.
-- `usuarios.area` es texto; este modelo no incluye una tabla `areas` ni `area_id`.
-- La restricción indicada para calificaciones es `UNIQUE (respuesta_id)`, no `UNIQUE (usuario_id, respuesta_id)`. Por ello solo se admite una calificación por respuesta en total.
-- La fecha de creación y las fechas de auditoría usan `TIMESTAMPTZ`; la interpretación y serialización debe conservar zona horaria.
-- No se especificaron índices adicionales aparte de PK, UNIQUE y los índices que PostgreSQL crea para restricciones únicas. Si las consultas lo requieren, documentar y versionar esos índices mediante migración.
+## 7. Decisiones abiertas
 
-## 5. Documentos relacionados
+| Tema | Estado |
+|---|---|
+| Algoritmo y costo para generar `password_hash` | Definir en la implementación de autenticación. |
+| Sesión, token y autorización por rol | El esquema persiste rol y estado, pero el mecanismo de autenticación aún debe especificarse. |
+| Acceso de usuarios asociados a áreas inactivas | Definir la política de login. |
+| Historial de calificaciones preexistentes | El esquema actual requiere `usuario_id`; si se importan datos antiguos sin autor, definir el backfill antes de la carga. |
+| Migraciones SQL incrementales | Crear y documentar un flujo de migraciones SQL; no introducir Prisma ni otro ORM. |
 
-- [Diagnóstico de brechas](../02-brechas.md): fotografía del estado revisado y brechas detectadas.
-- [Contrato de API](../api-contract.md): payloads y endpoints que operan sobre estas entidades.
-- [Arquitectura](../arquitectura.md): decisiones de persistencia y estructura del backend.
+## 8. Documentos relacionados
+
+- [README principal](../../README.md): stack y uso del repositorio.
+- [Requisitos y trazabilidad](../01-requisitos.md): entidades del dominio y requisitos funcionales.
+- [Contrato de API](../api-contract.md): DTOs y endpoints.
+- [Reglas de negocio](../reglas-negocio.md): reglas aplicadas por servicios y base de datos.
+- [Arquitectura](../arquitectura.md): SQL parametrizado, driver `postgres` y límites de las capas.
+- [Diagnóstico de brechas](../02-brechas.md): registro histórico de la auditoría previa; las menciones a Prisma documentan el estado de esa fecha, no el stack decidido.

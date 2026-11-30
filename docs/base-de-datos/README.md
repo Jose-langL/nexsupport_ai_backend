@@ -1,8 +1,8 @@
 # Base de datos — Next Support
 
 > **Documento:** modelo relacional de referencia para el backend.
-> **Fuente de verdad del esquema:** `prisma/schema.prisma` y `prisma/migrations/`.
-> **Estado:** modelo objetivo para login, áreas activas y calificaciones por usuario. El esquema actual todavía no incorpora todos estos cambios; la diferencia se indica en la sección 2.
+> **Fuente de verdad del esquema en este repositorio:** [`database/schema.sql`](../../database/schema.sql); los datos sintéticos están en [`database/seed.sql`](../../database/seed.sql). No hay `prisma/schema.prisma` ni migraciones Prisma en el estado actual del repositorio.
+> **Estado:** el DDL y el seed incorporan áreas normalizadas, usuarios activos con credenciales y calificaciones únicas por usuario/respuesta. `docs/02-brechas.md` es un diagnóstico histórico del 29/11/2026 y describe el estado anterior a esta alineación.
 
 ---
 
@@ -13,7 +13,7 @@ Este README concentra las decisiones de base de datos que no deben quedar disper
 1. cómo se representan las **áreas** y los **usuarios** para un login;
 2. qué significa que un usuario o un área estén **activos**;
 3. cómo se garantiza que un usuario califique **muchas respuestas distintas**, pero **solo una vez la misma respuesta**;
-4. qué cambios requiere el esquema actual de Prisma y cómo verificar que quedaron bien aplicados.
+4. cómo se representa el modelo en el DDL y cómo verificar que quedó aplicado.
 
 No reemplaza al contrato de API ni a las reglas de negocio. Cuando una decisión afecta al contrato HTTP, se marca para que se cierre en T4.
 
@@ -21,12 +21,12 @@ No reemplaza al contrato de API ni a las reglas de negocio. Cuando una decisión
 
 ## 2. Estado actual vs. modelo objetivo
 
-| Tema | Estado actual en `prisma/schema.prisma` | Modelo objetivo |
+| Tema | Estado actual en `database/schema.sql` | Modelo definido |
 |---|---|---|
-| Usuarios | `usuarios.area` es un texto libre; no existe `activo`. | `usuarios.area_id` referencia a `areas`; `usuarios.activo` booleano; credenciales de login. |
-| Áreas | No existe tabla `areas`; el área se guarda como texto en cada usuario. | Tabla `areas` con `id`, `nombre`, `descripcion` y `activo`. |
-| Calificaciones | Solo tiene `respuesta_id`; no tiene `usuario_id` ni restricción única por usuario. | `calificaciones.usuario_id` + `UNIQUE (usuario_id, respuesta_id)`. |
-| Login | No implementado. | Usuarios activos con credenciales y rol; el detalle de sesión/token queda `[DECISIÓN EQUIPO]`. |
+| Usuarios | `usuarios.area_id` referencia `areas`; tiene `activo`, `password_hash` y `rol`. | Coincide con el modelo definido en este documento. |
+| Áreas | Tabla `areas` con `id`, `nombre`, `descripcion`, `activo` y `creado_en`. | Coincide con el modelo definido en este documento. |
+| Calificaciones | Incluye `usuario_id` y `UNIQUE (usuario_id, respuesta_id)`. | Coincide; seed actual no incluye calificaciones de ejemplo. |
+| Login | El esquema contiene credenciales, estado y rol; la API no implementa autenticación. | Persistencia preparada; mecanismo de sesión/token sigue `[DECISIÓN EQUIPO]`. |
 
 > **Importante:** `categorias` y `areas` son cosas distintas. `categorias` clasifica el tipo de incidente (Conectividad, Software, Hardware, etc.); `areas` es el área organizacional del usuario (Soporte Nivel 1, Infraestructura, Redes, etc.).
 
@@ -38,7 +38,7 @@ No reemplaza al contrato de API ni a las reglas de negocio. Cuando una decisión
 
 | Columna | Tipo | Restricción | Uso |
 |---|---|---|---|
-| `id` | `SERIAL` / `Int` | PK | Identificador. |
+| `id` | `BIGSERIAL` / `BigInt` | PK | Identificador. |
 | `nombre` | `VARCHAR(80)` | `NOT NULL`, `UNIQUE` | Nombre visible del área. |
 | `descripcion` | `TEXT` | `NULL` | Descripción opcional. |
 | `activo` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Un área inactiva no se ofrece para nuevas asignaciones. |
@@ -55,7 +55,7 @@ No reemplaza al contrato de API ni a las reglas de negocio. Cuando una decisión
 | `correo` | `VARCHAR(160)` | `NOT NULL`, `UNIQUE` | Identificador de login. |
 | `password_hash` | `VARCHAR(255)` | `NOT NULL` | Hash de contraseña; nunca texto plano. |
 | `rol` | `VARCHAR(30)` | `NOT NULL` | Rol de autorización; catálogo pendiente. |
-| `area_id` | `INT` | `NOT NULL`, FK `areas(id)`, `ON DELETE RESTRICT` | Área organizacional. |
+| `area_id` | `BIGINT` | `NOT NULL`, FK `areas(id)`, `ON DELETE RESTRICT` | Área organizacional. |
 | `activo` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Solo usuarios activos pueden iniciar sesión. |
 | `creado_en` | `TIMESTAMP(3)` | `NOT NULL DEFAULT now()` | Auditoría. |
 
@@ -73,9 +73,9 @@ No reemplaza al contrato de API ni a las reglas de negocio. Cuando una decisión
 
 | Columna | Tipo | Restricción | Uso |
 |---|---|---|---|
-| `id` | `SERIAL` / `Int` | PK | Identificador. |
-| `respuesta_id` | `INT` | `NOT NULL`, FK `respuestas_ia(id)`, `ON DELETE RESTRICT` | Respuesta calificada. |
-| `usuario_id` | `INT` | `NOT NULL`, FK `usuarios(id)`, `ON DELETE RESTRICT` | Usuario que califica. |
+| `id` | `BIGSERIAL` / `BigInt` | PK | Identificador. |
+| `respuesta_id` | `BIGINT` | `NOT NULL`, FK `respuestas_ia(id)`, `ON DELETE RESTRICT` | Respuesta calificada. |
+| `usuario_id` | `BIGINT` | `NOT NULL`, FK `usuarios(id)`, `ON DELETE RESTRICT` | Usuario que califica. |
 | `puntuacion` | `SMALLINT` | `NOT NULL`, `CHECK 1..5` | Utilidad percibida. |
 | `comentario` | `TEXT` | `NULL` | Comentario opcional. |
 | `fecha` | `TIMESTAMP(3)` | `NOT NULL DEFAULT now()` | Fecha de la última calificación. |

@@ -1,79 +1,293 @@
-# Next Support — Plataforma de Gestión de Incidentes con Analítica, Búsqueda Semántica y RAG
+# Backend Next Support — Node.js
 
-Sistema web para centralizar incidentes tecnológicos, analizar su comportamiento histórico mediante SQL e indicadores interactivos, y asistir a los técnicos de soporte con recuperación semántica (Qdrant) y respuestas fundamentadas (Google Gemini + RAG) orquestadas desde n8n y protegidas por un backend en Spring Boot.
+API REST del proyecto **Next Support**. Este repositorio contiene la implementación completa del backend y toda su documentación técnica. Sustituye por completo la propuesta anterior basada en Java/Spring Boot.
 
 > [!IMPORTANT]
-> Este repositorio contiene la **planificación técnica, arquitectura, guías modulares y criterios de validación** del proyecto. Cada componente cuenta con su propio `README.md` con decisiones justificadas, fragmentos parciales de referencia y checklists de verificación.
+> **Frontera arquitectónica:** el frontend solo puede llamar a `/api/*` de este backend. El backend es el único que habla con PostgreSQL, n8n, Qdrant y Gemini. Ninguna URL ni clave de esos servicios se expone al navegador.
 
 ---
 
-## 1. Problema y objetivo
+## 1. Stack definitivo
 
-- **Problema:** Los incidentes diarios (software, hardware, conectividad, aplicaciones y servicios) se registran sin aprovechar el historial, lo que provoca retrabajo técnico, desconocimiento de causas raíz y ausencia de consulta ágil de soluciones verificadas.
-- **Objetivo:** Centralizar incidentes (RF01), gestionar artículos verificados (RF02), generar análisis e indicadores reales sobre el histórico (RF06–RF07) y ofrecer asistencia inteligente trazable con RAG y evaluación de utilidad (RF03–RF05, RF08).
+| Pieza | Tecnología | Versión objetivo | Uso concreto |
+|---|---|---|---|
+| Runtime | Node.js | >= 20 LTS | Ejecución del servidor y scripts |
+| Framework HTTP | Express | 4.x | Routers, middlewares, CORS, JSON |
+| ORM | Prisma | 6.x | Modelo, migraciones, cliente de consultas |
+| Base de datos | PostgreSQL | 16 | Fuente de verdad relacional |
+| Validación | Zod | 3.x | Body, query y params tipados en runtime |
+| Documentación API | OpenAPI 3 + Swagger UI | — | `/api/docs` y `/api/openapi.json` |
+| Cliente HTTP | `fetch` nativo + `AbortController` | Node >= 18 | Webhooks de n8n con timeout |
+| Pruebas | Vitest + Supertest | — | Unitarias de esquemas/servicios e integración |
+| Logs | morgan | — | Trazas HTTP en desarrollo/producción |
+| Autenticación | Login de usuarios activos | — | `usuarios.activo` y `areas.activo`; mecanismo de sesión `[DECISIÓN EQUIPO]` |
+| Contenedores | Docker + Docker Compose | — | `backend` + `db` para desarrollo local |
+
+### ¿Por qué este stack?
+
+- **Un solo lenguaje (JavaScript)** para frontend y backend: menos fricción para el equipo y para la evaluación.
+- **Express** es explícito y fácil de auditar: cada capa se ve en un archivo pequeño.
+- **Prisma** mantiene el esquema relacional versionado y permite SQL nativo (`$queryRaw`) para los KPI.
+- **Zod** hace que las validaciones sean código ejecutable y no solo documentación.
+
+Las decisiones completas están en [docs/arquitectura.md](docs/arquitectura.md).
 
 ---
 
-## 2. Arquitectura obligatoria
+## 2. Estructura del proyecto
 
 ```text
-Frontend (HTML/CSS/JS)
-   │
-   ▼  (Solo API REST)
-Backend (Spring Boot) ──────────────────────┐
-   │                                        │
-   ▼                                        ▼
-Base Relacional (PostgreSQL/MySQL)      n8n (Flujos 1 y 2)
-   ▲  (Validación fuente de verdad)         │
-   └────────────────────────────────────────┼──► Qdrant (Vectores)
-                                            └──► Google Gemini (Embeddings + RAG)
+.
+├── README.md                     # Este documento
+├── AI_USAGE.md                   # Registro de uso de IA
+├── package.json                  # Scripts y dependencias
+├── .env.example                  # Variables requeridas (sin secretos reales)
+├── Dockerfile                    # Imagen de producción
+├── docker-compose.yml            # PostgreSQL + API para desarrollo local
+├── eslint.config.js
+├── vitest.config.js
+├── prisma/
+│   ├── schema.prisma             # 8 modelos actuales (áreas es objetivo), enums y relaciones
+│   ├── seed.js                   # Datos sintéticos de 8 semanas
+│   └── migrations/
+│       └── 20260101000000_init/
+│           └── migration.sql     # DDL, FKs, índices y CHECK
+├── src/
+│   ├── app.js                    # Composición de Express
+│   ├── server.js                 # Arranque y apagado ordenado
+│   ├── config/
+│   │   ├── env.js                # Validación de variables con Zod
+│   │   └── prisma.js             # Cliente Prisma singleton
+│   ├── routes/                   # Un router por área funcional
+│   ├── controllers/              # Traducción HTTP -> servicio
+│   ├── services/                 # Reglas de negocio
+│   ├── schemas/                  # Validaciones Zod
+│   ├── middlewares/              # validate, notFound, errorHandler
+│   ├── clients/                  # n8n.client.js
+│   ├── constants/                # Enums de dominio
+│   ├── utils/                    # asyncHandler, hash, texto
+│   └── docs/openapi.js           # Especificación Swagger
+├── tests/
+│   ├── setup.js
+│   └── unit/                     # Pruebas de esquemas y servicios
+└── docs/
+    ├── 00-proyecto.md            # Visión general del proyecto
+    ├── 01-requisitos.md          # RF, RN, TF, RNF y trazabilidad
+    ├── 02-brechas.md             # Diagnóstico de brechas
+    ├── areas-y-tareas.md         # Áreas, tareas por persona y criterios
+    ├── api-contract.md           # Contratos HTTP completos
+    ├── reglas-negocio.md         # RN-01 a RN-12 y su enforcement
+    ├── arquitectura.md           # Capas, flujos y ADRs
+    ├── base-de-datos/            # Modelo relacional, login y calificaciones
+    │   └── README.md
+    ├── evidencias/               # Evidencias de pruebas
+    └── postman/                  # Colección Postman
 ```
 
-### Reglas arquitectónicas inquebrantables
-1. **El Frontend nunca consume directamente** n8n, Qdrant ni Google Gemini.
-2. **Toda consulta inteligente pasa por Spring Boot**, que valida entradas, persiste estados y verifica fuentes.
-3. **La base relacional es la fuente de verdad:** todo artículo recuperado por Qdrant debe validarse como existente y activo/verificado en la base relacional antes de responder.
-4. **Cero cifras inventadas en analítica:** todos los indicadores del dashboard provienen de consultas SQL reproducibles.
-5. **Cero secretos en el repositorio:** todas las claves (`GEMINI_API_KEY`, credenciales BD) se gestionan mediante variables de entorno documentadas en `.env.example`.
+---
+
+## 3. Puesta en marcha
+
+### 3.1 Requisitos
+
+- Node.js >= 20 y npm >= 10.
+- PostgreSQL 16 (local o vía Docker).
+- n8n disponible para probar el asistente RAG (opcional para CRUD y analítica).
+
+### 3.2 Instalación local
+
+```bash
+cp .env.example .env          # completar DATABASE_URL y URLs de n8n
+npm install
+npm run db:generate           # genera @prisma/client
+npm run db:migrate            # crea las tablas en PostgreSQL
+npm run db:seed               # carga datos sintéticos
+npm run dev                   # API en http://localhost:3000/api
+```
+
+Comprobaciones rápidas:
+
+```bash
+curl http://localhost:3000/api/health
+curl http://localhost:3000/api/analitica/dashboard
+```
+
+Swagger UI: <http://localhost:3000/api/docs>
+
+### 3.3 Con Docker Compose (solo backend + BD)
+
+```bash
+cp .env.example .env
+docker compose up --build
+docker compose run --rm backend npm run db:seed
+```
+
+> El `docker-compose.yml` de la raíz levanta **solo** `db` y `backend`. El stack completo (Qdrant, n8n y frontend) no está definido en este repositorio.
+
+### 3.4 Pruebas
+
+```bash
+npm test              # Vitest (unitarias)
+npm run test:watch    # modo interactivo
+npm run lint          # ESLint
+```
+
+Las pruebas unitarias no necesitan PostgreSQL ni n8n: mockean Prisma y el cliente HTTP.
 
 ---
 
-## 3. Mapa de documentación (READMEs por módulo)
+## 4. Variables de entorno
 
-Para mantener la documentación modular y fácil de consultar por rol, revisa cada guía según el componente:
+Todas se validan al arrancar en `src/config/env.js`. Si falta una obligatoria, el proceso termina con un mensaje explícito.
 
-| Módulo / Área | Documento | Contenido principal |
+| Variable | Obligatoria | Ejemplo | Uso |
+|---|---|---|---|
+| `NODE_ENV` | No | `development` | `development` / `test` / `production` |
+| `PORT` | No | `3000` | Puerto HTTP |
+| `LOG_LEVEL` | No | `info` | Nivel de logs |
+| `CORS_ORIGIN` | No | `http://localhost:5173` | Orígenes permitidos (coma) |
+| `DATABASE_URL` | **Sí** | `postgresql://user:pass@localhost:5432/next_support?schema=public` | Conexión Prisma |
+| `N8N_WEBHOOK_RAG_URL` | **Sí** | `http://localhost:5678/webhook/rag-asistente` | Flujo 2 |
+| `N8N_WEBHOOK_INDEX_URL` | **Sí** | `http://localhost:5678/webhook/indexar-articulos` | Flujo 1 |
+| `N8N_TIMEOUT_MS` | No | `30000` | Timeout de n8n |
+| `RAG_SIMILARITY_THRESHOLD` | No | `0.68` | Umbral calibrado |
+| `RAG_TOP_K` | No | `5` | Máximo de fuentes |
+
+> [!CAUTION]
+> `.env` está en `.gitignore`. El repositorio solo contiene `.env.example` con valores ficticios. Nunca se versionan `GEMINI_API_KEY`, contraseñas ni tokens.
+
+---
+
+## 5. Áreas del backend
+
+El backend se divide en **7 áreas técnicas**. Cada una tiene tareas con ID, archivos, criterio de aceptación, dependencia y estimación en [docs/areas-y-tareas.md](docs/areas-y-tareas.md).
+
+| Código | Área | Responsabilidad principal | Archivos clave |
+|---|---|---|---|
+| **BE-INF** | Infraestructura y configuración | Arranque, entorno, Docker, CORS, health, logs | `src/app.js`, `src/server.js`, `src/config/`, `Dockerfile` |
+| **BE-DB** | Datos y persistencia | Modelo, migraciones, CHECK, seed, cliente Prisma | `prisma/`, `src/config/prisma.js` |
+| **BE-API** | API Core | Incidentes, artículos, usuarios, categorías | `routes/`, `controllers/`, `services/incidentes`, `services/articulos`, `schemas/` |
+| **BE-RAG** | Asistente IA | Cliente n8n, estados, fuentes, historial, calificación | `src/clients/`, `services/asistente.service.js` |
+| **BE-ANA** | Analítica | KPI SQL verificables y endpoints `/analitica` | `services/analitica.service.js` |
+| **BE-QA** | Calidad | Vitest, Supertest, OpenAPI, Postman, evidencias | `tests/`, `src/docs/openapi.js` |
+| **BE-DOC** | Documentación y Git | READMEs, contratos, ADRs, `AI_USAGE.md` | `docs/`, `README.md` |
+
+### Áreas funcionales del dominio
+
+| Área funcional | Requerimientos | Dónde vive en el backend |
 |---|---|---|
-| **Plan maestro (ROCAV)** | [docs/plan/README.md](docs/plan/README.md) | Inconsistencias/pendientes, etapas 0–6, cronograma relativo, matriz de trazabilidad, riesgos, ajustes y checklist de validación. |
-| **Gestión Ágil (SCRUM `NSA`)** | [docs/scrum/README.md](docs/scrum/README.md) | Roles, plan de 3 sprints, historias `NSA-01`–`NSA-10`, tareas por persona `NSA-T01`–`NSA-T26` y lista de evidencias. |
-| **Backend (Spring Boot)** | [backend/README.md](backend/README.md) | Capas, entidades JPA mínimas, reglas de negocio, cliente hacia n8n, fragmentos de DTO/Service y evidencias Swagger/Postman. |
-| **Frontend (HTML/CSS/JS)** | [frontend/README.md](frontend/README.md) | Vistas por RF, consumo exclusivo de Spring Boot, renderizado de citas RAG, calificación 1–5 y gráficos del dashboard. |
-| **Base de datos y Analítica** | [database/README.md](database/README.md) | Modelo relacional, FKs e índices justificados, datos sintéticos, indicadores SQL (RF06/RF07) y verificación. |
-| **Automatización e IA (n8n)** | [n8n/README.md](n8n/README.md) | Flujos 1 (Indexación) y 2 (RAG), configuración Gemini (`task_type`, dimensiones), Qdrant y calibración del umbral. |
-| **Infraestructura y Docker** | [infra/README.md](infra/README.md) | Orquestación con Docker Compose, redes, volúmenes, variables `.env.example` y orden de arranque. |
-| **Pruebas y Entregables QA** | [docs/testing/README.md](docs/testing/README.md) | Protocolo de las 10 pruebas funcionales obligatorias, manejo de fallos, reporte de pruebas e informe analítico. |
-| **Git, Ramas y `AI_USAGE.md`** | [docs/git-workflow/README.md](docs/git-workflow/README.md) | Flujo de ramas, commits progresivos, PRs, evidencia de participación individual y guía para `AI_USAGE.md`. |
+| Gestión de incidentes | RF01 | `services/incidentes.service.js` |
+| Base de conocimiento | RF02, RF03 | `services/articulos.service.js` |
+| Asistente RAG | RF04, RF05 | `services/asistente.service.js` + `clients/n8n.client.js` |
+| Historial y evaluación | RF08 | `services/asistente.service.js` (historial y calificación) |
+| Análisis de datos | RF06, RF07 | `services/analitica.service.js` |
+| Seguridad y trazabilidad | Reglas arquitectónicas | `middlewares/`, `config/env.js`, `docs/reglas-negocio.md` |
 
 ---
 
-## 4. Stack tecnológico acordado
+## 6. Endpoints implementados
 
-| Componente | Tecnología | Responsabilidad |
-|---|---|---|
-| Frontend | HTML, CSS, JavaScript | Formularios, reportes, asistente RAG y visualización |
-| Backend | Spring Boot | API REST, validaciones, DTO, seguridad de arquitectura y lógica de negocio |
-| Base relacional | PostgreSQL o MySQL *(confirmar elección)* | Incidentes, usuarios, artículos, historial IA y calificaciones |
-| Base vectorial | Qdrant | Almacenamiento y búsqueda por similitud de embeddings |
-| Automatización | n8n | Flujo 1 (Indexación) y Flujo 2 (RAG) |
-| Modelos de IA | Google Gemini | Embeddings (`RETRIEVAL_DOCUMENT` / `RETRIEVAL_QUERY`) y generación RAG |
-| Analítica | SQL + Gráficos JS | Indicadores verificables y tendencias históricas |
-| Infraestructura | Docker Compose | Despliegue reproducible de servicios |
+| Método | Ruta | Requerimiento | Descripción |
+|---|---|---|---|
+| `GET` | `/api/health` | — | Estado de API y PostgreSQL |
+| `POST` | `/api/incidentes` | RF01 | Crear incidente |
+| `GET` | `/api/incidentes` | RF01 | Listar con filtros y paginación |
+| `GET` | `/api/incidentes/:id` | RF01 | Detalle + consultas IA |
+| `PATCH` | `/api/incidentes/:id/estado` | RF01 | Cambiar estado y fecha de resolución |
+| `GET` | `/api/incidentes/:id/asistencias` | RF08 | Historial de asistencias |
+| `POST` | `/api/articulos` | RF02 | Crear artículo (calcula hash) |
+| `GET` | `/api/articulos` | RF02 | Listar / filtrar elegibles |
+| `GET` | `/api/articulos/:id` | RF02 | Detalle |
+| `PUT` | `/api/articulos/:id` | RF02 | Actualizar y recalcular hash |
+| `PATCH` | `/api/articulos/:id/estado` | RF02 | Activar/verificar |
+| `POST` | `/api/articulos/reindexar` | RF03 | Disparar Flujo 1 de n8n |
+| `POST` | `/api/asistente/consultar` | RF04, RF05 | Consulta RAG validada |
+| `POST` | `/api/respuestas/:id/calificaciones` | RF08 | Calificar 1–5 (una vez por usuario; repetir actualiza) |
+| `GET` | `/api/analitica/resumen` | RF06 | KPI-01/02/03 |
+| `GET` | `/api/analitica/tendencia-semanal` | RF06 | KPI-04 |
+| `GET` | `/api/analitica/por-categoria` | RF06 | KPI-05 |
+| `GET` | `/api/analitica/rag` | RF06 | KPI-06 |
+| `GET` | `/api/analitica/calificaciones` | RF06 | KPI-07 |
+| `GET` | `/api/analitica/dashboard` | RF06, RF07 | Todos los KPI en una respuesta |
+
+Contratos detallados, ejemplos y códigos de error: [docs/api-contract.md](docs/api-contract.md).
+
+### Autenticación y calificaciones (objetivo)
+
+- **Login:** usuarios y áreas tienen un campo `activo`. Solo un usuario con `activo = true` puede iniciar sesión; el mecanismo de sesión/token está `[DECISIÓN EQUIPO]`.
+- **Áreas:** pasan de texto libre en `usuarios.area` a una tabla `areas` con `activo`, para no ofrecer áreas deshabilitadas en altas y filtros.
+- **Calificaciones:** un usuario puede calificar respuestas distintas, pero **solo una vez la misma respuesta**. La unicidad es `UNIQUE (usuario_id, respuesta_id)` y la segunda calificación actualiza la fila existente.
+- **Estado:** el esquema actual todavía no aplica estos cambios; el modelo y el DDL propuesto están en [docs/base-de-datos/README.md](docs/base-de-datos/README.md).
 
 ---
 
-## 5. Flujo de arranque recomendado para el equipo
+## 7. Flujo de una consulta RAG
 
-1. Leer el plan completo en [docs/plan/README.md](docs/plan/README.md) y resolver con el profesor los puntos marcados como `[PENDIENTE]`.
-2. Configurar la estrategia de ramas y crear `AI_USAGE.md` siguiendo [docs/git-workflow/README.md](docs/git-workflow/README.md).
-3. Preparar variables de entorno y contenedores base siguiendo [infra/README.md](infra/README.md).
-4. Ejecutar las etapas en orden, validando cada una con los criterios de [docs/testing/README.md](docs/testing/README.md) antes de avanzar.
+```text
+Frontend
+  │  POST /api/asistente/consultar { incidenteId, descripcion }
+  ▼
+Express + Zod (descripción no vacía)
+  │
+  ▼
+asistente.service.js
+  1. Verifica que el incidente exista.
+  2. Crea ConsultaIA (PENDIENTE).
+  3. Llama a n8n Flujo 2 con { consultaId, incidenteId, descripcion, topK, umbral }.
+  │
+  ▼
+n8n → Gemini (RETRIEVAL_QUERY) → Qdrant (topK + umbral) → Gemini (RAG)
+  │
+  ▼
+asistente.service.js
+  4. filtrarFuentesValidas(): consulta PostgreSQL y conserva solo
+     artículos con activo = true AND verificado = true.
+  5. Sin fuentes → ConsultaIA = SIN_RESULTADOS (sin inventar).
+     Con fuentes → guarda RespuestaIA + FuenteRespuesta,
+     actualiza ConsultaIA = RESPONDIDA.
+     Formato inválido de n8n → 502 N8N_RESPUESTA_INVALIDA.
+     Error/timeout → ConsultaIA = ERROR + HTTP 502/504.
+```
+
+La base relacional siempre gana: aunque Qdrant devuelva un artículo, si en PostgreSQL está inactivo o no verificado, se descarta.
+
+---
+
+## 8. Convenciones de código
+
+1. **ESM obligatorio:** `import`/`export`, `"type": "module"` en `package.json`.
+2. **Capas:** router → controller → service → Prisma. Los controladores no contienen reglas de negocio.
+3. **Validación:** toda entrada pasa por Zod en `src/schemas/`. No se confía en el frontend.
+4. **Errores:** `AppError` con `statusCode` y `code` estable. El handler central traduce Prisma/Zod.
+5. **Respuesta exitosa:** `{ "data": ... }`; listas añaden `paginacion`.
+6. **Respuesta de error:** `{ "error": { "code", "message", "details"? } }`.
+7. **Fechas:** ISO-8601 en JSON; `TIMESTAMP(3)` en PostgreSQL.
+8. **Nombres:** tablas y columnas en `snake_case`; campos de API en `camelCase`.
+9. **Secretos:** solo por variables de entorno; nunca en logs ni en respuestas.
+10. **Commits:** Conventional Commits (`feat(backend): ...`, `fix(rag): ...`, `test(api): ...`).
+
+---
+
+## 9. Calidad y evidencias mínimas
+
+- [ ] `npm test` en verde.
+- [ ] `npm run lint` sin errores.
+- [ ] Swagger responde en `/api/docs` y documenta todos los endpoints.
+- [ ] Colección Postman con las 10 pruebas funcionales.
+- [ ] Evidencia de las pruebas #6, #7, #8 y #10 (las que dependen del backend).
+- [ ] Cero secretos en el repositorio.
+- [ ] `AI_USAGE.md` actualizado por sprint.
+
+---
+
+## 10. Documentación relacionada
+
+| Documento | Contenido |
+|---|---|
+| [docs/01-requisitos.md](docs/01-requisitos.md) | RF01–RF08, reglas de negocio, pruebas funcionales, RNF y trazabilidad. |
+| [docs/02-brechas.md](docs/02-brechas.md) | Inventario de lo existente, brechas y contradicciones detectadas. |
+| [docs/areas-y-tareas.md](docs/areas-y-tareas.md) | Las 7 áreas, 48 tareas específicas, asignación por persona y criterios de aceptación. |
+| [docs/api-contract.md](docs/api-contract.md) | Contratos HTTP, ejemplos request/response y errores. |
+| [docs/reglas-negocio.md](docs/reglas-negocio.md) | RN-01 a RN-12, dónde se aplican y qué prueba las valida. |
+| [docs/arquitectura.md](docs/arquitectura.md) | Capas, flujos, decisiones (ADRs) y seguridad. |
+| [docs/base-de-datos/README.md](docs/base-de-datos/README.md) | Modelo relacional, `activo` en usuarios y áreas, login y unicidad de calificaciones. |

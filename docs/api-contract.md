@@ -34,9 +34,9 @@ Especificación cruda: `http://localhost:3000/api/openapi.json`
 | 404 | `INCIDENTE_NO_ENCONTRADO` | Incidente inexistente |
 | 404 | `ARTICULO_NO_ENCONTRADO` | Artículo inexistente |
 | 404 | `RESPUESTA_NO_ENCONTRADA` | Respuesta inexistente al calificar |
-| 404 | `REGISTRO_NO_ENCONTRADO` | Prisma `P2025` (registro borrado entre lectura y escritura) |
-| 409 | `REGISTRO_DUPLICADO` | Violación de un campo único (Prisma `P2002`) |
-| 409 | `REFERENCIA_INVALIDA` | Violación de FK (Prisma `P2003`) |
+| 404 | `REGISTRO_NO_ENCONTRADO` | La operación SQL no encuentra el registro esperado |
+| 409 | `REGISTRO_DUPLICADO` | Violación de una restricción `UNIQUE` de PostgreSQL |
+| 409 | `REFERENCIA_INVALIDA` | Violación de una clave foránea de PostgreSQL |
 | 413 | `CUERPO_DEMASIADO_GRANDE` | El body supera el límite de 1 MB |
 | 502 | `N8N_RESPUESTA_INVALIDA` | n8n devuelve una respuesta con formato inválido |
 | 502 | `ASISTENTE_NO_DISPONIBLE` | n8n/Gemini caído, error de red o HTTP de error (Prueba #8) |
@@ -473,6 +473,8 @@ Ambos campos son opcionales: `articuloId` limita la reindexación a un artículo
 
 ### `POST /api/respuestas/:id/calificaciones`
 
+El `usuario_id` requerido por PostgreSQL se obtiene de la identidad autenticada; no se acepta como dato confiable del body. El mecanismo de autenticación sigue pendiente de especificación. La restricción `UNIQUE (usuario_id, respuesta_id)` permite una sola fila por usuario y respuesta. Si el mismo usuario vuelve a enviar una calificación para esa respuesta, el servicio actualiza la fila existente.
+
 **Request**
 
 ```json
@@ -493,7 +495,7 @@ Ambos campos son opcionales: `articuloId` limita la reindexación a un artículo
 }
 ```
 
-**Errores:** `400 VALIDACION_FALLIDA` (puntuación no entera o fuera de 1–5), `404 RESPUESTA_NO_ENCONTRADA`.
+**Errores:** `400 VALIDACION_FALLIDA` (puntuación no entera o fuera de 1–5), `404 RESPUESTA_NO_ENCONTRADA`. El código HTTP para el alta frente a una actualización queda pendiente de definir con la implementación de autenticación.
 
 ---
 

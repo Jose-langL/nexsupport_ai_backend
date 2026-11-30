@@ -1,219 +1,120 @@
 # Base de datos — Next Support
 
-> **Documento:** modelo relacional de referencia para el backend.
-> **Fuente de verdad del esquema:** `prisma/schema.prisma` y `prisma/migrations/`.
-> **Estado:** modelo objetivo para login, áreas activas y calificaciones por usuario. El esquema actual todavía no incorpora todos estos cambios; la diferencia se indica en la sección 2.
+> **Motor obligatorio:** PostgreSQL 16. **Acceso:** SQL parametrizado mediante el driver `postgres` (Postgres.js). **No se usará Prisma ni otro ORM.**
+>
+> **Fuente de verdad del modelo físico:** [`database/schema.sql`](../../database/schema.sql). Los datos sintéticos están en [`database/seed.sql`](../../database/seed.sql). Ambos archivos describen PostgreSQL y el modelo de nueve entidades que se usa en esta documentación.
 
----
+## 1. Alcance y convenciones
 
-## 1. Alcance
+Este documento describe el modelo relacional propuesto para Next Support y sirve de referencia para requisitos, reglas de negocio y contrato de API. Las tablas, nombres de columnas, claves foráneas, restricciones e índices deben mantenerse alineados con `database/schema.sql`.
 
-Este README concentra las decisiones de base de datos que no deben quedar dispersas entre el contrato de API, las reglas de negocio y el README principal:
+- PostgreSQL es la fuente de verdad relacional; Qdrant solo sirve para recuperar candidatos semánticos.
+- Los identificadores y nombres de columnas SQL usan `snake_case`; la API puede exponer DTOs en `camelCase`.
+- Las relaciones se implementan con claves foráneas y `ON DELETE RESTRICT` cuando se requiere conservar historial.
+- Las consultas de aplicación deben parametrizar valores. Los cambios al esquema se mantienen como SQL versionado; no se modela ni genera esquema con ORM.
+- `schema.sql` crea el esquema y `seed.sql` carga datos de desarrollo. Aún no hay una secuencia de migraciones incrementales documentada.
 
-1. cómo se representan las **áreas** y los **usuarios** para un login;
-2. qué significa que un usuario o un área estén **activos**;
-3. cómo se garantiza que un usuario califique **muchas respuestas distintas**, pero **solo una vez la misma respuesta**;
-4. qué cambios requiere el esquema actual de Prisma y cómo verificar que quedaron bien aplicados.
+## 2. Entidades
 
-No reemplaza al contrato de API ni a las reglas de negocio. Cuando una decisión afecta al contrato HTTP, se marca para que se cierre en T4.
+El modelo relacional tiene nueve tablas. Se mantienen las entidades de dominio ya propuestas y se incluyen `areas` para la relación organizacional del usuario y `usuario_id` en `calificaciones` para identificar quién calificó.
 
----
-
-## 2. Estado actual vs. modelo objetivo
-
-| Tema | Estado actual en `prisma/schema.prisma` | Modelo objetivo |
+| Tabla / entidad | Propósito y campos principales | Integridad definida en PostgreSQL |
 |---|---|---|
-| Usuarios | `usuarios.area` es un texto libre; no existe `activo`. | `usuarios.area_id` referencia a `areas`; `usuarios.activo` booleano; credenciales de login. |
-| Áreas | No existe tabla `areas`; el área se guarda como texto en cada usuario. | Tabla `areas` con `id`, `nombre`, `descripcion` y `activo`. |
-| Calificaciones | Solo tiene `respuesta_id`; no tiene `usuario_id` ni restricción única por usuario. | `calificaciones.usuario_id` + `UNIQUE (usuario_id, respuesta_id)`. |
-| Login | No implementado. | Usuarios activos con credenciales y rol; el detalle de sesión/token queda `[DECISIÓN EQUIPO]`. |
+| `areas` | Área organizacional: `id`, `nombre`, `descripcion`, `activo`, `creado_en`. | `nombre` único; `activo` por defecto verdadero. |
+| `usuarios` | Cuenta: `nombre`, `correo`, `password_hash`, `rol`, `area_id`, `activo`, `creado_en`. | Correo único y en minúsculas; rol `ADMINISTRADOR` o `USUARIO`; FK a `areas`. |
+| `categorias` | Catálogo de incidentes: `nombre`, `descripcion`. | `nombre` único. |
+| `incidentes` | Reporte: título, descripción, categoría, prioridad, estado, fechas y usuario responsable. | FKs a categoría y usuario; prioridad y estado restringidos; fecha de resolución no anterior a creación y obligatoria para estados `RESUELTO`/`CERRADO`. |
+| `articulos_conocimiento` | Solución técnica: título, problema, síntomas, causa, solución, fechas, banderas de estado, hash, fecha de indexación y autor. | FK a usuario autor; hash único; fecha de actualización no anterior a creación. |
+| `consultas_ia` | Consulta asociada a incidente y usuario, pregunta, fecha y estado. | FKs a incidente y usuario; estado restringido a `PENDIENTE`, `RESPONDIDA`, `SIN_RESULTADOS` o `ERROR`. |
+| `respuestas_ia` | Texto y fecha de respuesta de una consulta. | FK a consulta; una respuesta como máximo por consulta. |
+| `fuentes_respuesta` | Artículos usados para fundamentar una respuesta y su similitud. | FKs a respuesta y artículo; similitud entre 0 y 1; artículo no repetido dentro de la misma respuesta. |
+| `calificaciones` | Puntuación, comentario, fecha y usuario que califica una respuesta. | FKs a respuesta y usuario; puntuación de 1 a 5; una calificación por usuario y respuesta. |
 
-> **Importante:** `categorias` y `areas` son cosas distintas. `categorias` clasifica el tipo de incidente (Conectividad, Software, Hardware, etc.); `areas` es el área organizacional del usuario (Soporte Nivel 1, Infraestructura, Redes, etc.).
-
----
-
-## 3. Modelo objetivo
-
-### 3.1 `areas`
-
-| Columna | Tipo | Restricción | Uso |
-|---|---|---|---|
-| `id` | `SERIAL` / `Int` | PK | Identificador. |
-| `nombre` | `VARCHAR(80)` | `NOT NULL`, `UNIQUE` | Nombre visible del área. |
-| `descripcion` | `TEXT` | `NULL` | Descripción opcional. |
-| `activo` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Un área inactiva no se ofrece para nuevas asignaciones. |
-| `creado_en` | `TIMESTAMP(3)` | `NOT NULL DEFAULT now()` | Auditoría. |
-
-**Regla:** un área con `activo = false` conserva los usuarios e incidentes históricos, pero no debe aparecer en los catálogos de alta ni aceptar nuevas asignaciones. `[DECISIÓN EQUIPO]` confirmar si los usuarios de un área inactiva también quedan bloqueados para login.
-
-### 3.2 `usuarios`
-
-| Columna | Tipo | Restricción | Uso |
-|---|---|---|---|
-| `id` | `SERIAL` / `Int` | PK | Identificador. |
-| `nombre` | `VARCHAR(120)` | `NOT NULL` | Nombre visible. |
-| `correo` | `VARCHAR(160)` | `NOT NULL`, `UNIQUE` | Identificador de login. |
-| `password_hash` | `VARCHAR(255)` | `NOT NULL` | Hash de contraseña; nunca texto plano. |
-| `rol` | `VARCHAR(30)` | `NOT NULL` | Rol de autorización; catálogo pendiente. |
-| `area_id` | `INT` | `NOT NULL`, FK `areas(id)`, `ON DELETE RESTRICT` | Área organizacional. |
-| `activo` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Solo usuarios activos pueden iniciar sesión. |
-| `creado_en` | `TIMESTAMP(3)` | `NOT NULL DEFAULT now()` | Auditoría. |
-
-**Reglas de login**
-
-1. El login busca por `correo` y exige `usuarios.activo = true`.
-2. La contraseña se verifica contra `password_hash`; el algoritmo y el costo se deciden en T4/T10. `[DECISIÓN EQUIPO]`
-3. El rol define qué operaciones puede ejecutar el usuario. La lista de roles no está cerrada. `[DECISIÓN EQUIPO]`
-4. El área debe existir; si `areas.activo = false`, la política de login queda pendiente. `[DECISIÓN EQUIPO]`
-5. El token o la sesión no se guardan en texto plano. Su mecanismo (JWT, cookie de sesión o tabla de sesiones) queda `[DECISIÓN EQUIPO]`.
-
-> **Migración:** los usuarios actuales no tienen contraseña. Para no romper los datos existentes, `password_hash` puede ser nullable durante la migración y pasar a `NOT NULL` cuando todos los usuarios tengan credenciales. `[DECISIÓN EQUIPO]`
-
-### 3.3 `calificaciones`
-
-| Columna | Tipo | Restricción | Uso |
-|---|---|---|---|
-| `id` | `SERIAL` / `Int` | PK | Identificador. |
-| `respuesta_id` | `INT` | `NOT NULL`, FK `respuestas_ia(id)`, `ON DELETE RESTRICT` | Respuesta calificada. |
-| `usuario_id` | `INT` | `NOT NULL`, FK `usuarios(id)`, `ON DELETE RESTRICT` | Usuario que califica. |
-| `puntuacion` | `SMALLINT` | `NOT NULL`, `CHECK 1..5` | Utilidad percibida. |
-| `comentario` | `TEXT` | `NULL` | Comentario opcional. |
-| `fecha` | `TIMESTAMP(3)` | `NOT NULL DEFAULT now()` | Fecha de la última calificación. |
-
-**Regla de unicidad**
-
-- Un usuario **puede** calificar respuestas distintas: no hay unicidad por `usuario_id` sola.
-- Un usuario **no puede** tener dos filas para la misma `respuesta_id`.
-- Restricción: `UNIQUE (usuario_id, respuesta_id)`.
-- Si el usuario vuelve a calificar la misma respuesta, **no se inserta otra fila**: se actualiza la existente (`puntuacion`, `comentario`, `fecha`).
-
-```sql
-CREATE UNIQUE INDEX calificaciones_usuario_respuesta_key
-  ON calificaciones (usuario_id, respuesta_id);
-```
-
-**Upsert esperado**
-
-```sql
-INSERT INTO calificaciones (respuesta_id, usuario_id, puntuacion, comentario)
-VALUES ($1, $2, $3, $4)
-ON CONFLICT (usuario_id, respuesta_id)
-DO UPDATE SET
-  puntuacion = EXCLUDED.puntuacion,
-  comentario = EXCLUDED.comentario,
-  fecha = now();
-```
-
-**Consecuencia en el contrato HTTP:** el segundo `POST /api/respuestas/:id/calificaciones` del mismo usuario debe actualizar, no duplicar. El código HTTP (`200` o `201`) y la forma de identificar al usuario autenticado se cierran en T4. `[DECISIÓN EQUIPO]`
-
----
-
-## 4. Relaciones del modelo completo
-
-Con `areas` y `usuarios.area_id`, el modelo queda así:
+### 2.1 Relaciones
 
 ```text
 areas 1 ─── N usuarios
 usuarios 1 ─── N incidentes
 categorias 1 ─── N incidentes
+usuarios 1 ─── N consultas_ia
 incidentes 1 ─── N consultas_ia
-consultas_ia 1 ─── 1 respuestas_ia
+consultas_ia 1 ─── 0..1 respuestas_ia
 respuestas_ia 1 ─── N fuentes_respuesta
 articulos_conocimiento 1 ─── N fuentes_respuesta
 respuestas_ia 1 ─── N calificaciones
 usuarios 1 ─── N calificaciones
+usuarios 1 ─── N articulos_conocimiento (autor)
 ```
 
-Las 8 tablas actuales se mantienen. `areas` se agrega como novena tabla y `calificaciones` gana la FK a `usuarios`.
+`categorias` clasifica incidentes; `areas` representa la unidad organizacional de un usuario. No son el mismo catálogo.
 
----
+## 3. Reglas que deben reflejarse en SQL y servicios
 
-## 5. DDL propuesto
+1. Solo artículos con `activo = TRUE` y `verificado = TRUE` pueden aceptarse como fuentes, aunque Qdrant los devuelva.
+2. `consultas_ia.estado` conserva el resultado auditable del proceso. Solo una consulta respondida debe tener una fila en `respuestas_ia`; la relación uno a cero/uno está respaldada por la unicidad de `respuestas_ia.consulta_id`.
+3. Una persona puede calificar respuestas distintas, pero no duplicar su calificación sobre una misma respuesta. El índice único es `(usuario_id, respuesta_id)`; una nueva calificación de la misma pareja debe actualizar la fila existente.
+4. Un usuario o área inactivos se conservan para el historial. `usuarios.activo` forma parte de la elegibilidad de acceso. La política para usuarios cuyo `area` está inactiva debe resolverse con autenticación.
+5. No se devuelve una fila SQL directamente desde la API; los servicios construyen DTOs.
 
-El siguiente DDL es una **propuesta de migración**, no el estado actual del repositorio. Debe convertirse en una migración de Prisma antes de aplicarse.
+## 4. Índices declarados
+
+`schema.sql` crea índices para filtros analíticos de incidentes (`fecha_creacion`, `categoria_id`, `prioridad`, `estado`), resolución (`estado`, `fecha_resolucion`), incidentes por usuario, selección de artículos elegibles, historial por incidente y fecha, consultas por usuario, y búsqueda de fuentes por artículo. Las restricciones `UNIQUE` también crean índices únicos para sus claves.
+
+## 5. Uso del esquema y seed
+
+La inicialización documentada para una base PostgreSQL vacía es:
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/schema.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/seed.sql
+```
+
+`seed.sql` comienza con `TRUNCATE ... RESTART IDENTITY CASCADE`; por tanto, es un seed destructivo para las tablas incluidas y debe usarse solo en una base de desarrollo o de pruebas que se pueda limpiar.
+
+Los `password_hash` del seed son marcadores ficticios y no son credenciales válidas. No deben usarse para autenticación real.
+
+## 6. Verificación del modelo
+
+Ejecutar en PostgreSQL después de cargar el esquema y el seed:
 
 ```sql
-CREATE TABLE areas (
-  id          SERIAL PRIMARY KEY,
-  nombre      VARCHAR(80) NOT NULL UNIQUE,
-  descripcion TEXT,
-  activo      BOOLEAN NOT NULL DEFAULT TRUE,
-  creado_en   TIMESTAMP(3) NOT NULL DEFAULT now()
-);
+-- Nueve tablas esperadas
+SELECT COUNT(*)
+FROM information_schema.tables
+WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
 
-ALTER TABLE usuarios
-  ADD COLUMN area_id INT,
-  ADD COLUMN activo BOOLEAN NOT NULL DEFAULT TRUE,
-  ADD COLUMN password_hash VARCHAR(255),
-  ADD COLUMN rol VARCHAR(30);
+-- Usuarios sin área válida
+SELECT COUNT(*)
+FROM usuarios u LEFT JOIN areas a ON a.id = u.area_id
+WHERE a.id IS NULL;
 
--- Backfill: crear un área por cada valor distinto de usuarios.area.
-INSERT INTO areas (nombre)
-SELECT DISTINCT area FROM usuarios WHERE area IS NOT NULL
-ON CONFLICT (nombre) DO NOTHING;
+-- Calificaciones duplicadas por persona y respuesta
+SELECT usuario_id, respuesta_id, COUNT(*)
+FROM calificaciones
+GROUP BY usuario_id, respuesta_id
+HAVING COUNT(*) > 1;
 
-UPDATE usuarios u
-SET area_id = a.id
-FROM areas a
-WHERE a.nombre = u.area;
-
-ALTER TABLE usuarios
-  ALTER COLUMN area_id SET NOT NULL,
-  ADD CONSTRAINT usuarios_area_id_fkey
-    FOREIGN KEY (area_id) REFERENCES areas(id) ON DELETE RESTRICT;
-
-ALTER TABLE calificaciones
-  ADD COLUMN usuario_id INT;
-
--- La columna no puede ser NOT NULL hasta definir cómo se backfillean
--- las calificaciones históricas que no tienen usuario.
-ALTER TABLE calificaciones
-  ADD CONSTRAINT calificaciones_usuario_id_fkey
-    FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE RESTRICT;
-
-CREATE UNIQUE INDEX calificaciones_usuario_respuesta_key
-  ON calificaciones (usuario_id, respuesta_id);
+-- Puntuaciones fuera del rango permitido (debe devolver cero)
+SELECT COUNT(*) FROM calificaciones WHERE puntuacion NOT BETWEEN 1 AND 5;
 ```
 
-**Orden de migración recomendado**
-
-1. Crear `areas` y backfillear desde `usuarios.area`.
-2. Agregar `usuarios.area_id`, migrar y recién después eliminar `usuarios.area`.
-3. Agregar `usuarios.activo`, `password_hash` y `rol`.
-4. Agregar `calificaciones.usuario_id`; definir el backfill de filas históricas.
-5. Crear el índice único cuando no existan duplicados `(usuario_id, respuesta_id)`.
-
----
-
-## 6. Verificación
-
-| Verificación | Consulta | Resultado esperado |
-|---|---|---|
-| Usuarios activos | `SELECT COUNT(*) FROM usuarios WHERE activo = true;` | Mayor o igual a 1 para operar. |
-| Áreas activas | `SELECT COUNT(*) FROM areas WHERE activo = true;` | Mayor o igual a 1 para operar. |
-| Sin áreas huérfanas | `SELECT COUNT(*) FROM usuarios u LEFT JOIN areas a ON a.id = u.area_id WHERE a.id IS NULL;` | `0`. |
-| Sin calificaciones duplicadas | `SELECT usuario_id, respuesta_id, COUNT(*) FROM calificaciones GROUP BY usuario_id, respuesta_id HAVING COUNT(*) > 1;` | `0` filas. |
-| Puntuación válida | `SELECT COUNT(*) FROM calificaciones WHERE puntuacion NOT BETWEEN 1 AND 5;` | `0`. |
-
----
+La primera consulta debe devolver `9`; las demás deben devolver cero (la consulta de duplicados no debe devolver filas).
 
 ## 7. Decisiones abiertas
 
-| Tema | Marcador | Qué falta |
-|---|---|---|
-| Algoritmo de hash de contraseña | `[DECISIÓN EQUIPO]` | Elegir Argon2id o bcrypt y fijar el costo. |
-| Catálogo de roles | `[DECISIÓN EQUIPO]` | Definir si son `ADMIN`, `TECNICO`, `USUARIO` u otro conjunto. |
-| Sesión o token | `[DECISIÓN EQUIPO]` | Definir JWT, cookie de sesión o tabla de sesiones. |
-| Login de usuarios de áreas inactivas | `[DECISIÓN EQUIPO]` | Permitir o bloquear el acceso cuando `areas.activo = false`. |
-| Backfill de `calificaciones.usuario_id` | `[DECISIÓN EQUIPO]` | Asignar un usuario por defecto o dejar la columna nullable para datos históricos. |
-| Código HTTP del upsert de calificación | `[DECISIÓN EQUIPO]` | `200` para actualización o mantener `201` en ambos casos. |
-| Implementación en Prisma | `[PENDIENTE]` | Llevar este modelo a `schema.prisma`, migración, seed y servicios. |
+| Tema | Estado |
+|---|---|
+| Algoritmo y costo para generar `password_hash` | Definir en la implementación de autenticación. |
+| Sesión, token y autorización por rol | El esquema persiste rol y estado, pero el mecanismo de autenticación aún debe especificarse. |
+| Acceso de usuarios asociados a áreas inactivas | Definir la política de login. |
+| Historial de calificaciones preexistentes | El esquema actual requiere `usuario_id`; si se importan datos antiguos sin autor, definir el backfill antes de la carga. |
+| Migraciones SQL incrementales | Crear y documentar un flujo de migraciones SQL; no introducir Prisma ni otro ORM. |
 
----
+## 8. Documentos relacionados
 
-## 8. Relación con otros documentos
-
-- [README principal](../../README.md): stack, arranque y endpoints.
-- [Contrato de API](../api-contract.md): forma de los endpoints y errores.
-- [Reglas de negocio](../reglas-negocio.md): reglas que el backend aplica.
-- [Diagnóstico de brechas](../02-brechas.md): estado anterior del repositorio; este README define el modelo objetivo posterior.
+- [README principal](../../README.md): stack y uso del repositorio.
+- [Requisitos y trazabilidad](../01-requisitos.md): entidades del dominio y requisitos funcionales.
+- [Contrato de API](../api-contract.md): DTOs y endpoints.
+- [Reglas de negocio](../reglas-negocio.md): reglas aplicadas por servicios y base de datos.
+- [Arquitectura](../arquitectura.md): SQL parametrizado, driver `postgres` y límites de las capas.
+- [Diagnóstico de brechas](../02-brechas.md): registro histórico de la auditoría previa; las menciones a Prisma documentan el estado de esa fecha, no el stack decidido.

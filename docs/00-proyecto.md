@@ -1,6 +1,6 @@
 # Next Support — Plataforma de Gestión de Incidentes con Analítica, Búsqueda Semántica y RAG
 
-Sistema web para centralizar incidentes tecnológicos, analizar su comportamiento histórico mediante SQL e indicadores interactivos, y asistir a los técnicos de soporte con recuperación semántica (Qdrant) y respuestas fundamentadas (Google Gemini + RAG) orquestadas desde n8n y protegidas por un backend en **Node.js (Express + Prisma)**.
+Sistema web para centralizar incidentes tecnológicos, analizar su comportamiento histórico mediante SQL e indicadores interactivos, y asistir a los técnicos de soporte con recuperación semántica (Qdrant) y respuestas fundamentadas (Google Gemini + RAG) orquestadas desde n8n y protegidas por un backend en **Node.js (Express + `postgres`)**. El backend usará SQL parametrizado y migraciones SQL; no usará Prisma.
 
 > [!IMPORTANT]
 > Este repositorio contiene la **implementación del backend en la raíz** y su **documentación técnica en `docs/`**. El backend ya no se plantea en Java/Spring Boot: todo el servidor está definido en JavaScript.
@@ -20,7 +20,7 @@ Sistema web para centralizar incidentes tecnológicos, analizar su comportamient
 Frontend (HTML/CSS/JS)
    │
    ▼  (Solo API REST /api/*)
-Backend Node.js (Express + Prisma) ─────────┐
+Backend Node.js (Express + postgres.js) ────┐
    │                                        │
    ▼                                        ▼
 Base Relacional (PostgreSQL)            n8n (Flujos 1 y 2)
@@ -57,7 +57,7 @@ Base Relacional (PostgreSQL)            n8n (Flujos 1 y 2)
 | Componente | Tecnología | Responsabilidad |
 |---|---|---|
 | Frontend | HTML, CSS, JavaScript | Formularios, reportes, asistente RAG y visualización |
-| Backend | **Node.js 20 + Express + Prisma** | API REST, validaciones Zod, reglas de negocio y puente exclusivo hacia n8n |
+| Backend | **Node.js 20 + Express + `postgres`** | API REST, validaciones Zod, SQL parametrizado, reglas de negocio y puente exclusivo hacia n8n |
 | Base relacional | PostgreSQL 16 | Incidentes, usuarios, artículos, historial IA y calificaciones |
 | Base vectorial | Qdrant | Almacenamiento y búsqueda por similitud de embeddings |
 | Automatización | n8n | Flujo 1 (Indexación) y Flujo 2 (RAG) |

@@ -90,7 +90,10 @@ Además se sirven `GET /api/openapi.json` y `/api/docs` (Swagger UI). No existen
 
 ### 2.3 Modelo de datos
 
-| Entidad | Campos principales | Restricciones |
+
+#### Esquema observado en el diagnóstico
+
+| Entidad | Campos principales | Restricciones observadas |
 |---|---|---|
 | `usuarios` | `id`, `nombre`, `correo`, `area` | `correo` único; FK `Restrict`. |
 | `categorias` | `id`, `nombre`, `descripcion` | `nombre` único. |
@@ -101,7 +104,22 @@ Además se sirven `GET /api/openapi.json` y `/api/docs` (Swagger UI). No existen
 | `fuentes_respuesta` | `respuesta_id`, `articulo_id`, `similitud` | Único `(respuesta_id, articulo_id)`; `CHECK 0 <= similitud <= 1`. |
 | `calificaciones` | `respuesta_id`, `puntuacion`, `comentario`, `fecha` | `CHECK 1 <= puntuacion <= 5`; sin único por respuesta. |
 
-Enums: `Prioridad` (`BAJA`, `MEDIA`, `ALTA`, `CRITICA`), `EstadoIncidente` (`ABIERTO`, `EN_PROGRESO`, `RESUELTO`, `CERRADO`) y `EstadoConsultaIA` (`PENDIENTE`, `RESPONDIDA`, `SIN_RESULTADOS`, `ERROR`).
+#### Modelo definido en el árbol de trabajo
+
+`docs/areas-y-tareas.md`, tareas BE-DB-01 a BE-DB-04, define ocho tablas: `usuarios`, `categorias`, `incidentes`, `articulos_conocimiento`, `consultas_ia`, `respuestas_ia`, `fuentes_respuesta` y `calificaciones`. El modelo debe mapear nombres a `snake_case`, usar `onDelete: Restrict` y declarar los enums `Prioridad`, `EstadoIncidente` y `EstadoConsultaIA`.
+
+| Entidad | Relaciones y reglas del modelo planificado |
+|---|---|
+| `usuarios` | Referenciada por incidentes, artículos y consultas IA. Índice único por `correo`. |
+| `categorias` | Referenciada por incidentes. Índice único por `nombre`. |
+| `incidentes` | FK a usuario y categoría; índices por `fecha_creacion`, `categoria_id`, `prioridad`, `estado` y compuesto `(estado, fecha_resolucion)`; CHECK `fecha_resolucion >= fecha_creacion`. |
+| `articulos_conocimiento` | Índice compuesto `(activo, verificado)`; sirve como entidad de conocimiento y fuente. |
+| `consultas_ia` | FK a incidente y usuario; índice compuesto `(incidente_id, fecha)`; estado mediante `EstadoConsultaIA`. |
+| `respuestas_ia` | FK a consulta; índice único por `consulta_id` (a lo sumo una respuesta por consulta). |
+| `fuentes_respuesta` | FK a respuesta y artículo; CHECK de similitud entre 0 y 1; índice compuesto `(respuesta_id, articulo_id)`. |
+| `calificaciones` | FK a respuesta y puntuación `SMALLINT` con CHECK entre 1 y 5. BE-DB-03 no define unicidad por respuesta ni por usuario. |
+
+Para la migración, BE-DB-02 especifica `SERIAL`, `TIMESTAMP(3)`, `DECIMAL(5,4)` y `SMALLINT` donde corresponde. BE-DB-03 enumera como únicos únicamente `usuarios.correo`, `categorias.nombre` y `respuestas_ia.consulta_id`; BE-DB-04 exige los CHECK de fechas, similitud y puntuación. El DDL detallado de referencia está en [documentación de base de datos](base-de-datos/README.md); si difiere del árbol de trabajo, la discrepancia debe resolverse antes de generar la migración.
 
 ### 2.4 Reglas que el código sí aplica
 

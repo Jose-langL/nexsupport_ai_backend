@@ -495,6 +495,8 @@ Ambos campos son opcionales: `articuloId` limita la reindexación a un artículo
 
 **Errores:** `400 VALIDACION_FALLIDA` (puntuación no entera o fuera de 1–5), `404 RESPUESTA_NO_ENCONTRADA`.
 
+> **Persistencia objetivo:** `calificaciones` requiere `usuario_id` y tiene `UNIQUE (respuesta_id)`, por lo que solo admite una fila por respuesta en total. Este contrato de API refleja el comportamiento HTTP descrito para el backend; al implementar el modelo objetivo debe definirse cómo se obtiene el usuario autenticado y qué ocurre si se vuelve a enviar una calificación. Véase [modelo de base de datos](base-de-datos/README.md).
+
 ---
 
 ## 7. Analítica (RF06 / RF07)

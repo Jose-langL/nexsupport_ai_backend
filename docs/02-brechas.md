@@ -4,8 +4,9 @@
 > **Rama:** `docs/requisitos`
 > **Fecha:** 29/11/2026
 > **Fuente de verdad:** [`00-enunciado.txt`](00-enunciado.txt) y [`01-requisitos.md`](01-requisitos.md).
-> **Evidencia:** lectura de `backend/`, `doc/` y `backend/docs/`; ejecución de `npm test`, `npm run lint` y `npx prisma validate`.
+> **Evidencia:** lectura del repositorio y `docs/`; ejecución de `npm test`, `npm run lint` y `npx prisma validate`.
 > **Alcance:** este documento solo diagnostica. No modifica código de aplicación ni convierte una interpretación del código en requisito aprobado.
+> **Nota posterior:** la carpeta global `doc/` fue eliminada por decisión del equipo después de este diagnóstico. Las referencias a `doc/*.md` se conservan como evidencia histórica de lo que se leyó; esos archivos ya no existen.
 
 ---
 
@@ -21,7 +22,7 @@ La segunda brecha es de coherencia documental. `01-requisitos.md` registró como
 
 | ID | Hallazgo | Severidad | Evidencia |
 |---|---|---|---|
-| **F-01** | La decisión de stack de T1 (sin framework, `pg`, validación propia) contradice el código (Express, Prisma, Zod) y la documentación del backend. | Crítica | `01-requisitos.md` §8; `backend/package.json`; `src/app.js`; `docs/arquitectura.md` ADR-01 a ADR-03 |
+| **F-01** | La decisión de stack de T1 (sin framework, `pg`, validación propia) contradice el código (Express, Prisma, Zod) y la documentación del backend. | Crítica | `01-requisitos.md` §8; `package.json`; `src/app.js`; `docs/arquitectura.md` ADR-01 a ADR-03 |
 | **F-02** | La cadena RAG (Gemini, Qdrant, Flujo 1 y Flujo 2) no está en el repositorio; solo se invocan dos webhooks de n8n. | Crítica | `src/clients/n8n.client.js`; `src/services/asistente.service.js`; no hay workflows ni clientes Qdrant/Gemini |
 | **F-03** | Faltan los catálogos de categorías y usuarios y el endpoint interno de artículos elegibles; además no existe el endpoint opcional de casos similares. | Alta | `src/routes/index.js`; `01-requisitos.md` RF01/RF03/RF04 |
 | **F-04** | No existe estado de indexación (`indice_pendiente`, `fecha_indexado`) ni reintento; un fallo de n8n solo se registra en consola. | Alta | `src/services/articulos.service.js`; `prisma/schema.prisma` |
@@ -32,16 +33,16 @@ La segunda brecha es de coherencia documental. `01-requisitos.md` registró como
 
 ### 1.2 Semáforo por requisito funcional
 
-| RF | Estado desde el código | Motivo corto |
-|---|---|---|
-| **RF01** | Parcial | CRUD, filtros y cambio de estado existen; faltan catálogos y validación de transiciones. |
-| **RF02** | Parcial | CRUD y elegibilidad existen; falta el endpoint interno que consume n8n y el estado de indexación. |
-| **RF03** | No verificable | Solo existe el disparo `POST /api/articulos/reindexar`; el Flujo 1 y Qdrant están fuera del repositorio. |
-| **RF04** | Parcial | El backend revalida fuentes y aplica umbral/topK, pero embedding y búsqueda los hace n8n. |
-| **RF05** | Parcial | El backend persiste y valida fuentes, pero no valida que el texto generado cite solo esas fuentes. |
-| **RF06** | Implementado con reservas | 7 KPI con SQL parametrizado; la lista oficial de indicadores de §6 sigue vacía. |
-| **RF07** | Contrato backend listo | `/api/analitica/dashboard` existe; el dashboard es frontend y queda fuera de este repositorio. |
-| **RF08** | Parcial | Historial y calificación existen; unicidad de calificación y autenticación siguen sin definir. |
+| RF       | Estado desde el código    | Motivo corto                                                                                             |
+| -------- | ------------------------- | -------------------------------------------------------------------------------------------------------- |
+| **RF01** | Parcial                   | CRUD, filtros y cambio de estado existen; faltan catálogos y validación de transiciones.                 |
+| **RF02** | Parcial                   | CRUD y elegibilidad existen; falta el endpoint interno que consume n8n y el estado de indexación.        |
+| **RF03** | No verificable            | Solo existe el disparo `POST /api/articulos/reindexar`; el Flujo 1 y Qdrant están fuera del repositorio. |
+| **RF04** | Parcial                   | El backend revalida fuentes y aplica umbral/topK, pero embedding y búsqueda los hace n8n.                |
+| **RF05** | Parcial                   | El backend persiste y valida fuentes, pero no valida que el texto generado cite solo esas fuentes.       |
+| **RF06** | Implementado con reservas | 7 KPI con SQL parametrizado; la lista oficial de indicadores de §6 sigue vacía.                          |
+| **RF07** | Contrato backend listo    | `/api/analitica/dashboard` existe; el dashboard es frontend y queda fuera de este repositorio.           |
+| **RF08** | Parcial                   | Historial y calificación existen; unicidad de calificación y autenticación siguen sin definir.           |
 
 ---
 
@@ -254,7 +255,7 @@ Estas contradicciones ya estaban registradas en T1. Se repiten aquí porque el c
 | **D-03** | T1 DE-03 dice validación propia y Zod solo si el profesor lo aprueba; el código usa Zod en todas las rutas. | `01-requisitos.md` §8; `src/schemas/` | O se aprueba Zod, o se reemplaza. `[DECISIÓN EQUIPO]` + `[PENDIENTE PROFESOR]` |
 | **D-04** | T1 propone `/api/chat`, `/calificacion` y `/efectividad-rag`; el código y `api-contract.md` usan `/api/asistente/consultar`, `/calificaciones` y `/rag`. | `01-requisitos.md` §3; `src/routes/`; `docs/api-contract.md` | T4 debe fijar una sola forma y corregir la otra. `[DECISIÓN EQUIPO]` |
 | **D-05** | La numeración RN no coincide: T1 RN-09 es la calificación 1–5; `docs/reglas-negocio.md` RN-09 son fallos de n8n/Gemini. | `01-requisitos.md` §4; `docs/reglas-negocio.md` | Unificar la tabla RN antes de T9; hoy la trazabilidad es ambigua. `[DECISIÓN EQUIPO]` |
-| **D-06** | `backend/README.md` dice "stack definitivo" y que "sustituye por completo" Spring Boot; T1 mantiene la decisión como pendiente de aval. | `README.md`; `01-requisitos.md` §8 | Suavizar el README o dejar el marcador visible. `[PENDIENTE PROFESOR]` |
+| **D-06** | `README.md` dice "stack definitivo" y que "sustituye por completo" Spring Boot; T1 mantiene la decisión como pendiente de aval. | `README.md`; `01-requisitos.md` §8 | Suavizar el README o dejar el marcador visible. `[PENDIENTE PROFESOR]` |
 | **D-07** | `docs/reglas-negocio.md` declara RN-01 a RN-12, pero T1 define RN-01 a RN-14 con otros significados. | Ambos documentos | Misma decisión que D-05. |
 | **D-08** | `docs/areas-y-tareas.md` dice que el backend cubre usuarios/categorías y que las pruebas RAG están completas; el código no tiene esos endpoints y una prueba falla. | `areas-y-tareas.md`; `tests/` | Corregir el plan o completar el código; no dejar la afirmación como evidencia. |
 
@@ -300,14 +301,14 @@ No es una planificación definitiva; es el orden mínimo para que T4 (contrato),
 
 | Comprobación | Resultado |
 |---|---|
-| Lectura de `backend/` (rutas, controladores, servicios, esquemas, clientes, configuración, Prisma, migración, seed, tests, OpenAPI). | Hecha. |
-| Lectura de `backend/docs/` (`README`, `api-contract`, `arquitectura`, `reglas-negocio`, `areas-y-tareas`). | Hecha. |
+| Lectura de `src/`, `prisma/` y `tests/` (rutas, controladores, servicios, esquemas, clientes, configuración, migración, seed y OpenAPI). | Hecha. |
+| Lectura de `docs/` (`README`, `api-contract`, `arquitectura`, `reglas-negocio`, `areas-y-tareas`). | Hecha. |
 | Lectura de `doc/` (`backend`, `frontend`, `n8n`, `infra`, `testing`, `SCRUM`). | Hecha. |
 | `npm test` | 19 pruebas: 18 pasan, 1 falla (`prisma.$transaction is not a function`). |
 | `npm run lint` | Sin errores. |
 | `npx prisma validate` con `DATABASE_URL` ficticio | Esquema válido. |
 | Cambios en código de aplicación | Ninguno. |
-| Archivos modificados en esta fase | `backend/docs/02-brechas.md` y la entrada de Fase B en `AI_USAGE.md`. |
+| Archivos modificados en esta fase | `docs/02-brechas.md` y la entrada de Fase B en `AI_USAGE.md`. |
 
 ---
 

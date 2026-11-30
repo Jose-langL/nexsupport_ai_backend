@@ -1,0 +1,617 @@
+# Contrato de API — Next Support Backend
+
+Base URL local: `http://localhost:3000/api`  
+Swagger UI: `http://localhost:3000/api/docs`  
+Especificación cruda: `http://localhost:3000/api/openapi.json`
+
+---
+
+## 1. Convenciones generales
+
+| Tema | Regla |
+|---|---|
+| Formato | JSON UTF-8 en request y response |
+| Content-Type | `application/json` |
+| Fechas | ISO-8601 (`2026-11-28T14:30:00.000Z`) |
+| Identificadores | Enteros positivos |
+| Campos | `camelCase` en la API; `snake_case` solo en la base de datos |
+| Éxito | `{ "data": ... }` |
+| Listas | `{ "data": [...], "paginacion": { page, limit, total, totalPaginas } }` |
+| Error | `{ "error": { "code", "message", "details"? } }` |
+| Paginación | `page >= 1`, `limit` entre 1 y 100, defaults `1` y `20` |
+| Autenticación | No implementada en esta entrega; el backend sigue siendo el único punto de entrada |
+
+### Códigos de error estables
+
+| HTTP | `code` | Cuándo ocurre |
+|---|---|---|
+| 400 | `VALIDACION_FALLIDA` | Zod rechaza body, query o params |
+| 400 | `DESCRIPCION_VACIA` | Consulta RAG con texto vacío o solo espacios (Prueba #7) |
+| 400 | `CATEGORIA_INEXISTENTE` | Alta de incidente con categoría inexistente |
+| 400 | `USUARIO_INEXISTENTE` | Alta de incidente con usuario inexistente |
+| 400 | `JSON_INVALIDO` | El body no es JSON válido |
+| 404 | `RUTA_NO_ENCONTRADA` | Endpoint inexistente |
+| 404 | `INCIDENTE_NO_ENCONTRADO` | Incidente inexistente |
+| 404 | `ARTICULO_NO_ENCONTRADO` | Artículo inexistente |
+| 404 | `RESPUESTA_NO_ENCONTRADA` | Respuesta inexistente al calificar |
+| 404 | `REGISTRO_NO_ENCONTRADO` | Prisma `P2025` (registro borrado entre lectura y escritura) |
+| 409 | `REGISTRO_DUPLICADO` | Violación de un campo único (Prisma `P2002`) |
+| 409 | `REFERENCIA_INVALIDA` | Violación de FK (Prisma `P2003`) |
+| 413 | `CUERPO_DEMASIADO_GRANDE` | El body supera el límite de 1 MB |
+| 502 | `N8N_RESPUESTA_INVALIDA` | n8n devuelve una respuesta con formato inválido |
+| 502 | `ASISTENTE_NO_DISPONIBLE` | n8n/Gemini caído, error de red o HTTP de error (Prueba #8) |
+| 502 | `ASISTENTE_ERROR` | n8n devuelve `estado: "ERROR"` |
+| 502 | `ASISTENTE_SIN_TEXTO` | n8n devuelve fuentes pero sin texto |
+| 502 | `REINDEXACION_FALLIDA` | No se pudo disparar el Flujo 1 |
+| 503 | `DB_NO_DISPONIBLE` | Healthcheck o inicialización sin conexión a PostgreSQL |
+| 504 | `N8N_TIMEOUT` | n8n supera `N8N_TIMEOUT_MS` |
+| 500 | `ERROR_INTERNO` | Error no controlado |
+
+> `N8N_INACCESIBLE` es un código interno del cliente n8n: los fallos de red se traducen a `ASISTENTE_NO_DISPONIBLE` (consulta RAG) o `REINDEXACION_FALLIDA` (reindexación), y la sincronización de artículos los registra sin romper la operación.
+
+---
+
+## 2. Salud
+
+### `GET /api/health`
+
+Verifica API y PostgreSQL.
+
+**200**
+
+```json
+{
+  "data": {
+    "status": "ok",
+    "database": "ok",
+    "uptimeSegundos": 42,
+    "timestamp": "2026-11-28T14:30:00.000Z"
+  }
+}
+```
+
+**503**
+
+```json
+{
+  "error": {
+    "code": "DB_NO_DISPONIBLE",
+    "message": "La base de datos no responde.",
+    "details": { "causa": "connect ECONNREFUSED" }
+  }
+}
+```
+
+> `details` solo se incluye fuera de producción para no exponer mensajes internos de PostgreSQL.
+
+---
+
+## 3. Incidentes (RF01)
+
+### `POST /api/incidentes`
+
+**Request**
+
+```json
+{
+  "titulo": "Sin acceso a la red corporativa",
+  "descripcion": "El usuario no puede acceder a los recursos internos desde su equipo.",
+  "categoriaId": 1,
+  "prioridad": "ALTA",
+  "usuarioId": 2
+}
+```
+
+**201**
+
+```json
+{
+  "data": {
+    "id": 41,
+    "titulo": "Sin acceso a la red corporativa",
+    "descripcion": "El usuario no puede acceder a los recursos internos desde su equipo.",
+    "categoriaId": 1,
+    "categoria": { "id": 1, "nombre": "Conectividad" },
+    "prioridad": "ALTA",
+    "estado": "ABIERTO",
+    "fechaCreacion": "2026-11-28T14:30:00.000Z",
+    "fechaResolucion": null,
+    "usuarioId": 2,
+    "usuario": { "id": 2, "nombre": "Luis Ramirez", "area": "Soporte Nivel 2" }
+  }
+}
+```
+
+**Errores:** `400 VALIDACION_FALLIDA`, `400 CATEGORIA_INEXISTENTE`, `400 USUARIO_INEXISTENTE`.
+
+---
+
+### `GET /api/incidentes`
+
+**Query params**
+
+| Param | Tipo | Ejemplo | Nota |
+|---|---|---|---|
+| `fechaInicio` | ISO date | `2026-10-01` | Inclusivo |
+| `fechaFin` | ISO date | `2026-11-28` (incluye el dia completo) | Inclusivo: se interpreta hasta las 23:59:59.999 UTC |
+| `categoriaId` | int | `1` | — |
+| `prioridad` | enum | `ALTA` | `BAJA`, `MEDIA`, `ALTA`, `CRITICA` |
+| `estado` | enum | `ABIERTO` | `ABIERTO`, `EN_PROGRESO`, `RESUELTO`, `CERRADO` |
+| `page` | int | `1` | Default 1 |
+| `limit` | int | `20` | Máximo 100 |
+
+**200**
+
+```json
+{
+  "data": [
+    {
+      "id": 40,
+      "titulo": "DNS interno no resuelve nombres",
+      "categoriaId": 1,
+      "categoria": { "id": 1, "nombre": "Conectividad" },
+      "prioridad": "CRITICA",
+      "estado": "ABIERTO",
+      "fechaCreacion": "2026-11-27T10:00:00.000Z",
+      "fechaResolucion": null,
+      "usuarioId": 3
+    }
+  ],
+  "paginacion": { "page": 1, "limit": 20, "total": 40, "totalPaginas": 2 }
+}
+```
+
+**Errores:** `400 VALIDACION_FALLIDA` si el rango de fechas está invertido o un enum no existe.
+
+---
+
+### `GET /api/incidentes/:id`
+
+Devuelve el incidente con sus consultas IA, respuestas, fuentes y calificaciones.
+
+**200** (resumen)
+
+```json
+{
+  "data": {
+    "id": 3,
+    "titulo": "Error al abrir el ERP",
+    "consultas": [
+      {
+        "id": 1,
+        "pregunta": "La VPN conecta pero no resuelve nombres internos.",
+        "fecha": "2026-11-20T09:00:00.000Z",
+        "estado": "RESPONDIDA",
+        "respuesta": {
+          "id": 1,
+          "texto": "Verifica el servicio DNS...",
+          "fuentes": [
+            { "articuloId": 1, "titulo": "Falla intermitente de DNS corporativo", "similitud": 0.91 }
+          ],
+          "calificaciones": [{ "id": 1, "puntuacion": 5, "comentario": "Útil" }]
+        }
+      }
+    ]
+  }
+}
+```
+
+**Errores:** `404 INCIDENTE_NO_ENCONTRADO`.
+
+---
+
+### `PATCH /api/incidentes/:id/estado`
+
+**Request**
+
+```json
+{ "estado": "RESUELTO" }
+```
+
+- Si el estado es `RESUELTO` o `CERRADO`, se asigna `fechaResolucion` (si no existía).
+- Si se reabre (`ABIERTO` o `EN_PROGRESO`), `fechaResolucion` vuelve a `null`.
+
+**200:** incidente actualizado.  
+**Errores:** `400 VALIDACION_FALLIDA`, `404 INCIDENTE_NO_ENCONTRADO`.
+
+---
+
+## 4. Base de conocimiento (RF02 / RF03)
+
+### `POST /api/articulos`
+
+**Request**
+
+```json
+{
+  "titulo": "VPN no establece conexión por certificado vencido",
+  "problema": "El cliente VPN rechaza la conexión con error de certificado.",
+  "sintomas": "Mensaje de certificado expirado y reconexión en bucle.",
+  "causa": "Certificado del gateway VPN vencido.",
+  "solucion": "Renovar el certificado, reiniciar el servicio y validar desde un cliente externo.",
+  "activo": true,
+  "verificado": true
+}
+```
+
+**201**
+
+```json
+{
+  "data": {
+    "id": 15,
+    "titulo": "VPN no establece conexión por certificado vencido",
+    "activo": true,
+    "verificado": true,
+    "elegibleRag": true,
+    "contenidoHash": "8f14e45fceea167a5a36dedd4bea2543..."
+  },
+  "reindexacion": "solicitada"
+}
+```
+
+El backend calcula `contenidoHash = SHA-256(titulo|problema|sintomas|causa|solucion)`. Ese hash debe coincidir con el que usa el Flujo 1 de n8n para evitar reindexaciones innecesarias.
+
+El contrato de respuesta es `{ data, reindexacion }`:
+- `reindexacion` es `no_requerida` cuando el artículo creado no es elegible (`activo && verificado` falso).
+- Es `solicitada` cuando el artículo es elegible; si n8n falla, la respuesta llega con `reindexacion: "fallida"` pero el artículo queda persistido.
+
+Cuando un artículo elegible se crea o cambia, o cuando cambia su elegibilidad, el backend notifica al Flujo 1 con `{ articuloId, motivo, elegible, contenidoHash }`. `motivo` es `creacion`, `actualizacion` o `cambio_estado`; `elegible` permite a n8n hacer upsert o borrar el punto de Qdrant sin consultar la base relacional.
+
+**Errores:** `400 VALIDACION_FALLIDA`.
+
+---
+
+### `GET /api/articulos`
+
+| Param | Tipo | Efecto |
+|---|---|---|
+| `soloElegibles` | `true`/`false` | Si es `true`, filtra `activo = true AND verificado = true` |
+| `busqueda` | string | `contains` insensible en título, problema y síntomas |
+| `page` / `limit` | int | Paginación |
+
+**200**
+
+```json
+{
+  "data": [
+    {
+      "id": 1,
+      "titulo": "Falla intermitente de DNS corporativo",
+      "activo": true,
+      "verificado": true,
+      "elegibleRag": true
+    }
+  ],
+  "paginacion": { "page": 1, "limit": 20, "total": 12, "totalPaginas": 1 }
+}
+```
+
+---
+
+### `GET /api/articulos/:id` · `PUT /api/articulos/:id`
+
+`GET` devuelve el artículo completo. `PUT` acepta los mismos campos que el alta (todos opcionales) y **recalcula** `contenidoHash`.
+
+**200**
+
+```json
+{
+  "data": {
+    "id": 15,
+    "titulo": "VPN no establece conexión por certificado vencido",
+    "activo": true,
+    "verificado": true,
+    "elegibleRag": true,
+    "contenidoHash": "8f14e45fceea167a5a36dedd4bea2543..."
+  },
+  "reindexacion": "actualizacion"
+}
+```
+
+- `reindexacion` es `no_requerida` si el texto no cambió y la elegibilidad no cambió.
+- Es `solicitada` si el contenido cambió con `activo && verificado` verdadero, o si la elegibilidad cambió.
+- En cualquier caso de reindexación, si n8n falla la respuesta incluye `"reindexacion": "fallida"` y la BD conserva el artículo actualizado (la base sigue siendo la fuente de verdad).
+
+**Errores:** `400 VALIDACION_FALLIDA`, `404 ARTICULO_NO_ENCONTRADO`.
+
+---
+
+### `PATCH /api/articulos/:id/estado`
+
+**Request**
+
+```json
+{ "activo": false }
+```
+
+**200**
+
+```json
+{
+  "data": {
+    "id": 1,
+    "activo": false,
+    "verificado": true,
+    "elegibleRag": false
+  },
+  "reindexacion": "solicitada"
+}
+```
+
+- `reindexacion` puede ser `solicitada`, `fallida` o `no_requerida`.
+- Si n8n está caído, el cambio se persiste igual y la validación del backend excluye el artículo (Prueba #6).
+
+---
+
+### `POST /api/articulos/reindexar`
+
+Dispara el Flujo 1 de n8n.
+
+**Request (opcional)**
+
+```json
+{ "articuloId": 15, "motivo": "manual" }
+```
+
+Ambos campos son opcionales: `articuloId` limita la reindexación a un artículo y `motivo` es texto de 1 a 120 caracteres. Cualquier campo desconocido devuelve `400 VALIDACION_FALLIDA`.
+
+**202**
+
+```json
+{
+  "data": {
+    "estado": "SOLICITADA",
+    "resultado": { "indexados": 12, "omitidos": 0, "fallidos": 0 }
+  }
+}
+```
+
+**Errores:** `502 REINDEXACION_FALLIDA`.
+
+---
+
+## 5. Asistente RAG (RF04 / RF05)
+
+### `POST /api/asistente/consultar`
+
+**Request**
+
+```json
+{
+  "incidenteId": 3,
+  "descripcion": "La VPN conecta pero no resuelve nombres internos."
+}
+```
+
+**200 — RESPONDIDA**
+
+```json
+{
+  "data": {
+    "consultaId": 6,
+    "respuestaId": 4,
+    "estado": "RESPONDIDA",
+    "solucionSugerida": "Verifica el servicio DNS del controlador de dominio...",
+    "pasos": [
+      "Verificar el estado del servicio DNS.",
+      "Limpiar la caché del controlador.",
+      "Reiniciar el servicio y probar desde el cliente VPN."
+    ],
+    "fuentes": [
+      { "articuloId": 1, "titulo": "Falla intermitente de DNS corporativo", "similitud": 0.91 },
+      { "articuloId": 2, "titulo": "VPN no establece conexión por certificado vencido", "similitud": 0.84 }
+    ]
+  }
+}
+```
+
+**200 — SIN_RESULTADOS**
+
+```json
+{
+  "data": {
+    "consultaId": 7,
+    "estado": "SIN_RESULTADOS",
+    "solucionSugerida": null,
+    "pasos": [],
+    "fuentes": []
+  }
+}
+```
+
+**Errores relevantes**
+
+| HTTP | code | Escenario |
+|---|---|---|
+| 400 | `DESCRIPCION_VACIA` | `""` o `"   "`; no se crea consulta ni se llama a n8n (Prueba #7) |
+| 404 | `INCIDENTE_NO_ENCONTRADO` | `incidenteId` inexistente |
+| 502 | `ASISTENTE_NO_DISPONIBLE` | n8n caído, error de red o HTTP de error; la consulta queda `ERROR` (Prueba #8) |
+| 502 | `N8N_RESPUESTA_INVALIDA` | n8n responde `200` con un JSON que no cumple el contrato |
+| 502 | `ASISTENTE_ERROR` | n8n devuelve `estado: "ERROR"`; la consulta queda `ERROR` |
+| 502 | `ASISTENTE_SIN_TEXTO` | n8n devuelve fuentes pero sin `solucionSugerida`/`respuesta` |
+| 504 | `N8N_TIMEOUT` | n8n supera el timeout; la consulta queda `ERROR` |
+
+> El backend revalida cada `articuloId` contra PostgreSQL. Un artículo inactivo o no verificado se descarta aunque Qdrant lo devuelva (Prueba #6).
+
+---
+
+### `GET /api/incidentes/:id/asistencias` (RF08 / Prueba #9)
+
+**200**
+
+```json
+{
+  "data": [
+    {
+      "consultaId": 1,
+      "pregunta": "La VPN conecta pero no resuelve nombres internos.",
+      "fecha": "2026-11-20T09:00:00.000Z",
+      "estado": "RESPONDIDA",
+      "respuesta": {
+        "respuestaId": 1,
+        "texto": "Verifica el servicio DNS...",
+        "fecha": "2026-11-20T09:00:03.000Z",
+        "fuentes": [{ "articuloId": 1, "titulo": "Falla intermitente de DNS corporativo", "similitud": 0.91 }],
+        "calificaciones": [{ "id": 1, "puntuacion": 5, "comentario": "Resolvió el problema", "fecha": "2026-11-20T09:10:00.000Z" }]
+      }
+    },
+    {
+      "consultaId": 2,
+      "pregunta": "¿Cómo configuro una impresora no documentada?",
+      "fecha": "2026-11-21T10:00:00.000Z",
+      "estado": "SIN_RESULTADOS",
+      "respuesta": null
+    }
+  ]
+}
+```
+
+---
+
+## 6. Evaluación (RF08 / Prueba #10)
+
+### `POST /api/respuestas/:id/calificaciones`
+
+**Request**
+
+```json
+{ "puntuacion": 5, "comentario": "Resolvió el problema en el primer intento." }
+```
+
+**201**
+
+```json
+{
+  "data": {
+    "id": 3,
+    "respuestaId": 4,
+    "puntuacion": 5,
+    "comentario": "Resolvió el problema en el primer intento.",
+    "fecha": "2026-11-28T14:35:00.000Z"
+  }
+}
+```
+
+**Errores:** `400 VALIDACION_FALLIDA` (puntuación no entera o fuera de 1–5), `404 RESPUESTA_NO_ENCONTRADA`.
+
+---
+
+## 7. Analítica (RF06 / RF07)
+
+Todos los endpoints aceptan los mismos filtros opcionales:
+
+| Param | Tipo | Ejemplo |
+|---|---|---|
+| `fechaInicio` | ISO date | `2026-10-01` |
+| `fechaFin` | ISO date | `2026-11-28` (incluye el dia completo) |
+| `categoriaId` | int | `1` |
+| `prioridad` | enum | `ALTA` |
+
+### `GET /api/analitica/resumen`
+
+```json
+{
+  "data": {
+    "total": 40,
+    "abiertos": 8,
+    "enProgreso": 8,
+    "resueltos": 16,
+    "cerrados": 8,
+    "porcentajeResolucion": 60,
+    "promedioHoras": 23.4,
+    "porEstado": [
+      { "estado": "RESUELTO", "total": 16 },
+      { "estado": "ABIERTO", "total": 8 }
+    ],
+    "porPrioridad": [
+      { "prioridad": "ALTA", "total": 10 }
+    ]
+  }
+}
+```
+
+### `GET /api/analitica/tendencia-semanal`
+
+```json
+{
+  "data": [
+    { "semana": "2026-10-05", "total": 5 },
+    { "semana": "2026-10-12", "total": 7 }
+  ]
+}
+```
+
+### `GET /api/analitica/por-categoria`
+
+```json
+{
+  "data": [
+    { "categoriaId": 1, "categoria": "Conectividad", "total": 10, "porcentaje": 25 }
+  ]
+}
+```
+
+### `GET /api/analitica/rag`
+
+```json
+{
+  "data": [
+    { "estado": "RESPONDIDA", "total": 3, "porcentaje": 60 },
+    { "estado": "SIN_RESULTADOS", "total": 1, "porcentaje": 20 },
+    { "estado": "ERROR", "total": 1, "porcentaje": 20 }
+  ]
+}
+```
+
+### `GET /api/analitica/calificaciones`
+
+```json
+{
+  "data": {
+    "total": 2,
+    "promedio": 4.5,
+    "histograma": [
+      { "puntuacion": 1, "total": 0 },
+      { "puntuacion": 2, "total": 0 },
+      { "puntuacion": 3, "total": 0 },
+      { "puntuacion": 4, "total": 1 },
+      { "puntuacion": 5, "total": 1 }
+    ]
+  }
+}
+```
+
+### `GET /api/analitica/dashboard`
+
+Devuelve en una sola respuesta `{ resumen, porCategoria, tendenciaSemanal, efectividadRag, calificaciones }`. Es el endpoint que consume el dashboard para evitar 5 llamadas.
+
+---
+
+## 8. Ejemplos rápidos con cURL
+
+```bash
+# Salud
+curl http://localhost:3000/api/health
+
+# Crear incidente
+curl -X POST http://localhost:3000/api/incidentes \
+  -H "Content-Type: application/json" \
+  -d '{"titulo":"Sin red en el área 3","descripcion":"Los equipos no obtienen IP por DHCP.","categoriaId":1,"prioridad":"ALTA","usuarioId":1}'
+
+# Listar incidentes de conectividad
+curl "http://localhost:3000/api/incidentes?categoriaId=1&estado=ABIERTO&page=1&limit=10"
+
+# Consultar asistente (descripción vacía debe dar 400)
+curl -X POST http://localhost:3000/api/asistente/consultar \
+  -H "Content-Type: application/json" \
+  -d '{"incidenteId":3,"descripcion":"La VPN no resuelve nombres internos."}'
+
+# Calificar una respuesta
+curl -X POST http://localhost:3000/api/respuestas/1/calificaciones \
+  -H "Content-Type: application/json" \
+  -d '{"puntuacion":5,"comentario":"Útil"}'
+
+# Dashboard completo
+curl "http://localhost:3000/api/analitica/dashboard?fechaInicio=2026-10-01&fechaFin=2026-11-28"
+```

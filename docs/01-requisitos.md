@@ -430,7 +430,7 @@ El enunciado no tiene una sección de RNF. Estos se desprenden de las reglas, la
 
 | Criterio | Estado | Evidencia |
 |---|---|---|
-| El enunciado está copiado en `backend/docs/00-enunciado.txt`. | Cumplido | Archivo creado con copia literal y nota de que es referencia histórica. |
+| El enunciado está copiado en `docs/00-enunciado.txt`. | Cumplido | Archivo creado con copia literal y nota de que es referencia histórica. |
 | Existe la tabla RF01–RF08 con texto, criterios, endpoints, entidades, componente y prueba. | Cumplido | §3.1. |
 | Cada RF tiene al menos un criterio verificable y una prueba o verificación asociada. | Cumplido | §3.2 y §7. |
 | Existe la tabla de reglas de negocio numerada desde RN-01. | Cumplido | §4.1 y §4.2 (RN-01 a RN-14). |

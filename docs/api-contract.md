@@ -497,6 +497,8 @@ El `usuario_id` requerido por PostgreSQL se obtiene de la identidad autenticada;
 
 **Errores:** `400 VALIDACION_FALLIDA` (puntuación no entera o fuera de 1–5), `404 RESPUESTA_NO_ENCONTRADA`. El código HTTP para el alta frente a una actualización queda pendiente de definir con la implementación de autenticación.
 
+> **Persistencia objetivo:** `calificaciones` requiere `usuario_id` y tiene `UNIQUE (respuesta_id)`, por lo que solo admite una fila por respuesta en total. Este contrato de API refleja el comportamiento HTTP descrito para el backend; al implementar el modelo objetivo debe definirse cómo se obtiene el usuario autenticado y qué ocurre si se vuelve a enviar una calificación. Véase [modelo de base de datos](base-de-datos/README.md).
+
 ---
 
 ## 7. Analítica (RF06 / RF07)

@@ -198,7 +198,7 @@ El backend se divide en **7 áreas técnicas**. Cada una tiene tareas con ID, ar
 | `PATCH` | `/api/articulos/:id/estado` | RF02 | Activar/verificar |
 | `POST` | `/api/articulos/reindexar` | RF03 | Disparar Flujo 1 de n8n |
 | `POST` | `/api/asistente/consultar` | RF04, RF05 | Consulta RAG validada |
-| `POST` | `/api/respuestas/:id/calificaciones` | RF08 | Calificar 1–5 (una vez por usuario; repetir actualiza) |
+| `POST` | `/api/respuestas/:id/calificaciones` | RF08 | Calificar 1–5; persistencia objetivo: una calificación por respuesta |
 | `GET` | `/api/analitica/resumen` | RF06 | KPI-01/02/03 |
 | `GET` | `/api/analitica/tendencia-semanal` | RF06 | KPI-04 |
 | `GET` | `/api/analitica/por-categoria` | RF06 | KPI-05 |
@@ -208,12 +208,12 @@ El backend se divide en **7 áreas técnicas**. Cada una tiene tareas con ID, ar
 
 Contratos detallados, ejemplos y códigos de error: [docs/api-contract.md](docs/api-contract.md).
 
-### Autenticación y calificaciones (objetivo)
+### Usuarios y calificaciones (modelo objetivo)
 
-- **Login:** usuarios y áreas tienen un campo `activo`. Solo un usuario con `activo = true` puede iniciar sesión; el mecanismo de sesión/token está `[DECISIÓN EQUIPO]`.
-- **Áreas:** pasan de texto libre en `usuarios.area` a una tabla `areas` con `activo`, para no ofrecer áreas deshabilitadas en altas y filtros.
-- **Calificaciones:** un usuario puede calificar respuestas distintas, pero **solo una vez la misma respuesta**. La unicidad es `UNIQUE (usuario_id, respuesta_id)` y la segunda calificación actualiza la fila existente.
-- **Estado:** el esquema actual todavía no aplica estos cambios; el modelo y el DDL propuesto están en [docs/base-de-datos/README.md](docs/base-de-datos/README.md).
+- **Usuarios:** el modelo incluye `password_hash`, `rol`, `area` como texto y `activo`. No define mecanismo de sesión ni endpoints de autenticación.
+- **Áreas:** no existe tabla `areas`; `usuarios.area` conserva el nombre del área directamente.
+- **Calificaciones:** cada respuesta admite como máximo una calificación total mediante `UNIQUE (respuesta_id)`. La fila identifica al usuario que la emitió mediante `usuario_id`.
+- **Estado:** el esquema de referencia y sus ocho entidades están en [docs/base-de-datos/README.md](docs/base-de-datos/README.md). Su aplicación en Prisma y migraciones debe verificarse por separado.
 
 ---
 
@@ -286,4 +286,4 @@ La base relacional siempre gana: aunque Qdrant devuelva un artículo, si en Post
 | [docs/api-contract.md](docs/api-contract.md) | Contratos HTTP, ejemplos request/response y errores. |
 | [docs/reglas-negocio.md](docs/reglas-negocio.md) | RN-01 a RN-12, dónde se aplican y qué prueba las valida. |
 | [docs/arquitectura.md](docs/arquitectura.md) | Capas, flujos, decisiones (ADRs) y seguridad. |
-| [docs/base-de-datos/README.md](docs/base-de-datos/README.md) | Modelo relacional, `activo` en usuarios y áreas, login y unicidad de calificaciones. |
+| [docs/base-de-datos/README.md](docs/base-de-datos/README.md) | Modelo objetivo de ocho tablas, columnas, restricciones y relaciones. |

@@ -102,11 +102,34 @@ Verifica API y PostgreSQL.
 Credenciales no válidas, incluidas las de cuentas inactivas, devuelven
 `401 CREDENCIALES_INVALIDAS`.
 
+### `GET /api/auth/areas`
+
+Ruta pública que devuelve solo `{ id, nombre }` para cada área activa, para
+completar el selector del formulario de registro.
+
+### `POST /api/auth/register`
+
+Ruta pública con límite de cinco intentos por IP y hora. Acepta:
+
+```json
+{
+  "nombre": "Usuario Nuevo",
+  "correo": "usuario@example.com",
+  "password": "contrasena-segura",
+  "areaId": 1
+}
+```
+
+El backend asigna siempre el rol `USUARIO` y estado activo. Responde `201` con
+la misma estructura de sesión que el login. Un correo ya registrado devuelve
+`409 REGISTRO_DUPLICADO`; un área inactiva o inexistente devuelve `400`.
+
 ### `GET /api/auth/me`
 
 Requiere `Authorization: Bearer <JWT>` y devuelve el usuario autenticado en
 `data`. Todas las demás rutas `/api/*` requieren Bearer, salvo salud,
-documentación y login. `/api/internal/*` usa además `x-internal-token`.
+documentación, login, lista de áreas de registro y registro. `/api/internal/*`
+usa además `x-internal-token`.
 
 ```http
 Authorization: Bearer <JWT>

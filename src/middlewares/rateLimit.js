@@ -39,3 +39,20 @@ export const limitadorLogin = rateLimit({
     );
   },
 });
+
+export const limitadorRegistro = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: () => env.NODE_ENV === 'test',
+  handler: (_req, _res, next) => {
+    next(
+      new AppError(
+        429,
+        'DEMASIADOS_INTENTOS_REGISTRO',
+        'Se supero el limite de registros. Intenta de nuevo mas tarde.',
+      ),
+    );
+  },
+});

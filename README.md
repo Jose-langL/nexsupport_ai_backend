@@ -234,12 +234,14 @@ El backend se divide en **7 áreas técnicas**. Cada una tiene tareas con ID, ar
 
 ## 6. Endpoints implementados
 
-Salvo `GET /api/health`, `POST /api/auth/login`, `/api/docs` y `/api/internal/*`, todos los endpoints exigen `Authorization: Bearer <token>`.
+Salvo `GET /api/health`, `POST /api/auth/login`, `GET /api/auth/areas`, `POST /api/auth/register`, `/api/docs` y `/api/internal/*`, todos los endpoints exigen `Authorization: Bearer <token>`.
 
 | Método | Ruta | Requerimiento | Descripción |
 |---|---|---|---|
 | `GET` | `/api/health` | — | Estado de API y PostgreSQL |
 | `POST` | `/api/auth/login` | — | Validar correo/contraseña bcrypt y emitir JWT |
+| `GET` | `/api/auth/areas` | — | Listar áreas activas disponibles para registro |
+| `POST` | `/api/auth/register` | — | Crear una cuenta `USUARIO` y emitir JWT |
 | `GET` | `/api/auth/me` | — | Perfil del usuario autenticado |
 | `POST` | `/api/incidentes` | RF01 | Crear incidente (por defecto a nombre del token) |
 | `GET` | `/api/incidentes` | RF01 | Listar con filtros y paginación |
@@ -278,6 +280,10 @@ Contratos detallados, ejemplos y códigos de error: [docs/api-contract.md](docs/
   `password` contra `usuarios.password_hash` con bcrypt y emite un JWT HS256.
   El middleware `requireAuth` comprueba la firma, la expiración y que el usuario y
   su área sigan activos. `JWT_SECRET` es obligatorio.
+- **Registro público limitado:** `GET /api/auth/areas` expone solo el id y nombre
+  de las áreas activas. `POST /api/auth/register` crea cuentas con rol `USUARIO`
+  y área activa seleccionada, y devuelve una sesión. Se limita a cinco intentos
+  por IP y hora; la contraseña se valida y almacena con bcrypt.
 - **Credenciales sintéticas del seed:** todos los usuarios usan la contraseña
   `NextSupport#2026`. Ejemplos: `ana.morales@example.com` (`ADMINISTRADOR`) y
   `maria.gomez@example.com` (`USUARIO`). No usar en producción.

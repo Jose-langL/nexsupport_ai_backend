@@ -112,6 +112,46 @@ export const openApiSpec = {
         },
       },
     },
+    '/auth/areas': {
+      get: {
+        tags: ['Autenticacion'],
+        summary: 'Listar areas activas disponibles para registro',
+        security: [],
+        responses: {
+          200: dataResponse('Areas disponibles.', {
+            type: 'array',
+            items: { $ref: '#/components/schemas/Area' },
+          }),
+        },
+      },
+    },
+    '/auth/register': {
+      post: {
+        tags: ['Autenticacion'],
+        summary: 'Crear una cuenta de usuario y obtener una sesion',
+        security: [],
+        requestBody: body({ $ref: '#/components/schemas/RegisterRequest' }, {
+          nombre: 'Usuario Nuevo',
+          correo: 'usuario@example.com',
+          password: 'contrasena-segura',
+          areaId: 1,
+        }),
+        responses: {
+          201: dataResponse('Cuenta creada y sesion iniciada.', {
+            type: 'object',
+            properties: {
+              token: { type: 'string' },
+              tokenType: { type: 'string', example: 'Bearer' },
+              expiraEn: { type: 'string', format: 'date-time' },
+              usuario: { $ref: '#/components/schemas/Usuario' },
+            },
+          }),
+          400: errorResponse('Datos de registro invalidos.'),
+          409: errorResponse('El correo ya esta registrado.', 'REGISTRO_DUPLICADO'),
+          429: errorResponse('Demasiados intentos de registro.', 'DEMASIADOS_INTENTOS_REGISTRO'),
+        },
+      },
+    },
     '/auth/me': {
       get: {
         tags: ['Autenticacion'],
@@ -660,6 +700,17 @@ export const openApiSpec = {
             maxLength: 72,
             description: 'Maximo 72 bytes UTF-8 por el limite de bcrypt.',
           },
+        },
+        additionalProperties: false,
+      },
+      RegisterRequest: {
+        type: 'object',
+        required: ['nombre', 'correo', 'password', 'areaId'],
+        properties: {
+          nombre: { type: 'string', minLength: 2, maxLength: 120 },
+          correo: { type: 'string', format: 'email', maxLength: 160 },
+          password: { type: 'string', minLength: 8, maxLength: 72 },
+          areaId: { type: 'integer', minimum: 1 },
         },
         additionalProperties: false,
       },

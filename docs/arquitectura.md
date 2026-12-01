@@ -65,15 +65,15 @@ Nunca al revés. Un servicio no importa un controlador; los valores SQL se pasan
 
 ```text
 1. Express recibe la petición.
-2. helmet + cors + express.json.
-3. morgan registra método, ruta, status y duración.
+2. securityHeaders + cors + express.json.
+3. requestLogger registra método, ruta, status, duración y `x-request-id`.
 4. Router selecciona el endpoint.
 5. validate(schema) normaliza y valida; si falla → 400 VALIDACION_FALLIDA (o 400 DESCRIPCION_VACIA en la consulta RAG).
 6. asyncHandler ejecuta el controlador y captura errores async.
 7. El controlador llama al servicio.
 8. El servicio aplica reglas y usa `postgres` / n8n.
 9. El controlador responde { data } con el status correcto.
-10. Si algo falla, errorHandler traduce AppError/errores SQL/Zod a JSON estable.
+10. Si algo falla, errorHandler traduce AppError/errores SQL/errores de validación a JSON estable.
 ```
 
 ### Formato de respuesta
@@ -98,7 +98,7 @@ Nunca al revés. Un servicio no importa un controlador; los valores SQL se pasan
 Cliente
   │ POST /api/asistente/consultar
   ▼
-Zod: descripcion.trim().min(1)  ── si falla ──► 400 DESCRIPCION_VACIA (no se llama a n8n)
+express-validator: descripcion no vacía  ── si falla ──► 400 DESCRIPCION_VACIA (no se llama a n8n)
   ▼
 Servicio
   │ 1. verifica incidente (404 si no existe)
@@ -141,7 +141,7 @@ Servicio
 | **Decisión** | Implementar el backend con Node.js 20 + Express 4 en ESM. |
 | **Alternativas** | Spring Boot: descartado por introducir un segundo lenguaje y más configuración. Fastify: descartado por menor familiaridad del equipo y menos ejemplos para la evaluación. NestJS: descartado por sobreestructura para el alcance. |
 | **Consecuencias** | Un solo lenguaje en todo el proyecto; arranque rápido; el equipo debe cuidar la organización por capas para no convertir los controladores en "todo el backend". |
-| **Mitigación** | Estructura de carpetas estricta, validación Zod y pruebas unitarias de servicios. |
+| **Mitigación** | Estructura de carpetas estricta, validación con `express-validator` y pruebas unitarias de servicios. |
 
 ### ADR-02 — Driver `postgres` y SQL parametrizado
 
@@ -153,14 +153,14 @@ Servicio
 | **Consecuencias** | El esquema queda expresado en SQL y las consultas con `DATE_TRUNC`, `FILTER` y `AVG` se ejecutan directamente en PostgreSQL. |
 | **Riesgo** | El equipo mantiene las consultas y migraciones SQL; las pruebas deben cubrir consultas, transacciones y errores de integridad. |
 
-### ADR-03 — Zod para validación
+### ADR-03 — `express-validator` para validación
 
 | Campo | Detalle |
 |---|---|
 | **Contexto** | Toda entrada debe rechazarse antes de tocar la BD o n8n. |
-| **Decisión** | Esquemas Zod en `src/schemas/` y middleware `validate`. |
-| **Consecuencias** | Las reglas son código ejecutable y testeable; los mensajes de error son consistentes. |
-| **Riesgo** | Duplicación entre Zod y los tipos de OpenAPI; se mitiga manteniendo ambos en el mismo PR. |
+| **Decisión** | Cadenas de `express-validator` en `src/schemas/` y middleware `validate`, que además rechaza campos no declarados y expone solo `req.validated`. |
+| **Consecuencias** | Las reglas son código ejecutable y testeable; los mensajes de error son consistentes y por campo. |
+| **Riesgo** | Duplicación entre las reglas de validación y los tipos de OpenAPI; se mitiga manteniendo ambos en el mismo PR. |
 
 ### ADR-04 — `fetch` nativo en lugar de axios
 
@@ -203,26 +203,26 @@ Servicio
 
 | Control | Implementación | Estado |
 |---|---|---|
-| Cabeceras HTTP | `helmet` | ✅ |
+| Cabeceras HTTP | Middleware propio `securityHeaders` | ✅ |
 | CORS restringido | `CORS_ORIGIN` (lista separada por coma) | ✅ |
 | Límite de payload | `express.json({ limit: '1mb' })` | ✅ |
-| Validación de entrada | Zod en body/query/params | ✅ |
+| Validación de entrada | `express-validator` en body/query/params | ✅ |
 | Inyección SQL | Consultas parametrizadas del driver `postgres`; no concatenar entradas | ✅ |
 | Secretos | `dotenv` + `.env` ignorado; `.env.example` ficticio | ✅ |
 | Stack traces | Solo en `development` | ✅ |
 | Autenticación | No incluida en el MVP | ⏳ Futuro |
-| Rate limiting | No incluido en el MVP | ⏳ Futuro |
+| Rate limiting | `express-rate-limit`: 120 peticiones/minuto por IP | ✅ |
 | HTTPS | Responsabilidad del proxy/despliegue | ⏳ Infra |
 
 ---
 
 ## 7. Observabilidad
 
-- **Logs HTTP:** `morgan` con formato `dev` en desarrollo y `combined` en producción.
+- **Logs HTTP:** middleware propio `requestLogger` con nivel según status, duración y `x-request-id` por petición.
 - **Logs de error:** `errorHandler` registra `code`, `message` y `stack` solo para 5xx.
 - **Healthcheck:** `/api/health` consulta `SELECT 1`; sirve para Docker y para el monitoreo.
 - **Auditoría de IA:** cada intento queda en `consultas_ia` con su estado, incluso los fallos.
-- **Trabajo futuro:** correlation id por request, logs estructurados (pino) y métricas de latencia por endpoint.
+- **Trabajo futuro:** logs estructurados (pino) y métricas de latencia por endpoint.
 
 ---
 

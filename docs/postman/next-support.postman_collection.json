@@ -1,0 +1,865 @@
+{
+  "info": {
+    "name": "Next Support Backend",
+    "description": "Colección de pruebas funcionales del backend Next Support. Usa el seed sintético y un n8n simulado o real. Variable baseUrl: http://localhost:3000/api",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000/api"
+    },
+    {
+      "key": "incidenteId",
+      "value": "3"
+    },
+    {
+      "key": "articuloId",
+      "value": "12"
+    },
+    {
+      "key": "respuestaId",
+      "value": "1"
+    },
+    {
+      "key": "internalToken",
+      "value": "cambiar-token-interno"
+    }
+  ],
+  "item": [
+    {
+      "name": "00 Salud",
+      "item": [
+        {
+          "name": "GET /health",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/health"
+            }
+          },
+          "response": [
+            {
+              "name": "200 API y BD disponibles",
+              "originalRequest": {
+                "method": "GET",
+                "url": {
+                  "raw": "{{baseUrl}}/health"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"status\": \"ok\",\n    \"database\": \"ok\",\n    \"uptimeSegundos\": 3,\n    \"timestamp\": \"2026-11-30T17:21:41.604Z\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "RF01 Incidentes",
+      "item": [
+        {
+          "name": "POST /incidentes",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Sin red en el area de prueba\",\n  \"descripcion\": \"Los equipos no obtienen IP por DHCP en el area de prueba.\",\n  \"categoriaId\": 1,\n  \"prioridad\": \"ALTA\",\n  \"usuarioId\": 1\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/incidentes"
+            }
+          },
+          "response": [
+            {
+              "name": "201 Incidente creado",
+              "originalRequest": {
+                "method": "POST",
+                "url": {
+                  "raw": "{{baseUrl}}/incidentes"
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": 37,\n    \"titulo\": \"Sin red en el area de prueba\",\n    \"descripcion\": \"Los equipos no obtienen IP por DHCP en el area de prueba.\",\n    \"categoriaId\": 1,\n    \"categoria\": { \"id\": 1, \"nombre\": \"Conectividad\" },\n    \"prioridad\": \"ALTA\",\n    \"estado\": \"ABIERTO\",\n    \"fechaCreacion\": \"2026-11-30T17:22:57.180Z\",\n    \"fechaResolucion\": null,\n    \"usuarioId\": 1,\n    \"usuario\": { \"id\": 1, \"nombre\": \"Ana Morales\", \"area\": \"TI\" }\n  }\n}"
+            },
+            {
+              "name": "400 Categoria inexistente",
+              "originalRequest": {
+                "method": "POST",
+                "url": {
+                  "raw": "{{baseUrl}}/incidentes"
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"error\": {\n    \"code\": \"CATEGORIA_INEXISTENTE\",\n    \"message\": \"La categoria indicada no existe.\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "GET /incidentes?categoriaId=1",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/incidentes?categoriaId=1&page=1&limit=10"
+            }
+          },
+          "response": [
+            {
+              "name": "200 Listado paginado",
+              "originalRequest": {
+                "method": "GET",
+                "url": {
+                  "raw": "{{baseUrl}}/incidentes?categoriaId=1&page=1&limit=10"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    {\n      \"id\": 34,\n      \"titulo\": \"Router de piso 2 se reinicia solo\",\n      \"categoriaId\": 1,\n      \"categoria\": { \"id\": 1, \"nombre\": \"Conectividad\" },\n      \"prioridad\": \"ALTA\",\n      \"estado\": \"EN_PROGRESO\"\n    }\n  ],\n  \"paginacion\": { \"page\": 1, \"limit\": 10, \"total\": 8, \"totalPaginas\": 1 }\n}"
+            },
+            {
+              "name": "400 Rango de fechas invertido",
+              "originalRequest": {
+                "method": "GET",
+                "url": {
+                  "raw": "{{baseUrl}}/incidentes?fechaInicio=2026-11-30&fechaFin=2026-11-01"
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"error\": {\n    \"code\": \"VALIDACION_FALLIDA\",\n    \"message\": \"La peticion contiene datos invalidos.\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "PATCH /incidentes/:id/estado",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"RESUELTO\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/incidentes/{{incidenteId}}/estado"
+            }
+          },
+          "response": [
+            {
+              "name": "200 Estado y fecha de resolucion",
+              "originalRequest": {
+                "method": "PATCH",
+                "url": {
+                  "raw": "{{baseUrl}}/incidentes/{{incidenteId}}/estado"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": 37,\n    \"estado\": \"RESUELTO\",\n    \"fechaResolucion\": \"2026-11-30T17:23:13.006Z\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "RF02 Articulos",
+      "item": [
+        {
+          "name": "POST /articulos",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"titulo\": \"Resolucion de DHCP sin direccion IP\",\n  \"problema\": \"Los equipos del area no reciben direccion IP automatica.\",\n  \"sintomas\": \"Windows muestra direccion APIPA y sin acceso a la red.\",\n  \"causa\": \"Servicio DHCP detenido en el servidor de red.\",\n  \"solucion\": \"Iniciar el servicio DHCP, renovar la concesion y validar desde el cliente.\",\n  \"activo\": true,\n  \"verificado\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/articulos"
+            }
+          },
+          "response": [
+            {
+              "name": "201 Articulo creado y hash calculado",
+              "originalRequest": {
+                "method": "POST",
+                "url": {
+                  "raw": "{{baseUrl}}/articulos"
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": 15,\n    \"titulo\": \"Resolucion de DHCP sin direccion IP\",\n    \"activo\": true,\n    \"verificado\": true,\n    \"elegibleRag\": true,\n    \"contenidoHash\": \"d9c93cb2c011d065dc79641ec324914ae472bf1f801fe12b094b0000be3eafed\"\n  },\n  \"reindexacion\": \"solicitada\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "GET /articulos?soloElegibles=true",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/articulos?soloElegibles=true&page=1&limit=20"
+            }
+          },
+          "response": [
+            {
+              "name": "200 Solo activos y verificados",
+              "originalRequest": {
+                "method": "GET",
+                "url": {
+                  "raw": "{{baseUrl}}/articulos?soloElegibles=true"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    {\n      \"id\": 12,\n      \"titulo\": \"DNS no resuelve dominios internos\",\n      \"activo\": true,\n      \"verificado\": true,\n      \"elegibleRag\": true\n    }\n  ],\n  \"paginacion\": { \"page\": 1, \"limit\": 20, \"total\": 12, \"totalPaginas\": 1 }\n}"
+            }
+          ]
+        },
+        {
+          "name": "PATCH /articulos/:id/estado (desactivar)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"activo\": false\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/articulos/{{articuloId}}/estado"
+            }
+          },
+          "response": [
+            {
+              "name": "200 No elegible para RAG",
+              "originalRequest": {
+                "method": "PATCH",
+                "url": {
+                  "raw": "{{baseUrl}}/articulos/{{articuloId}}/estado"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": 12,\n    \"activo\": false,\n    \"verificado\": true,\n    \"elegibleRag\": false\n  },\n  \"reindexacion\": \"solicitada\"\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "RF03 Indexacion",
+      "item": [
+        {
+          "name": "POST /articulos/reindexar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"motivo\": \"prueba manual\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/articulos/reindexar"
+            }
+          },
+          "response": [
+            {
+              "name": "202 Reindexacion solicitada",
+              "originalRequest": {
+                "method": "POST",
+                "url": {
+                  "raw": "{{baseUrl}}/articulos/reindexar"
+                }
+              },
+              "status": "Accepted",
+              "code": 202,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"estado\": \"SOLICITADA\",\n    \"resultado\": { \"indexados\": 12, \"omitidos\": 0, \"fallidos\": 0 }\n  }\n}"
+            },
+            {
+              "name": "502 Flujo 1 caido",
+              "originalRequest": {
+                "method": "POST",
+                "url": {
+                  "raw": "{{baseUrl}}/articulos/reindexar"
+                }
+              },
+              "status": "Bad Gateway",
+              "code": 502,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"error\": {\n    \"code\": \"REINDEXACION_FALLIDA\",\n    \"message\": \"No fue posible disparar la reindexacion del Flujo 1.\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "RF04/RF05 Asistente",
+      "item": [
+        {
+          "name": "POST /asistente/consultar (exito)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"incidenteId\": 3,\n  \"descripcion\": \"La VPN conecta pero no resuelve nombres internos.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/asistente/consultar"
+            }
+          },
+          "response": [
+            {
+              "name": "200 RESPONDIDA",
+              "originalRequest": {
+                "method": "POST",
+                "url": {
+                  "raw": "{{baseUrl}}/asistente/consultar"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"consultaId\": 1,\n    \"respuestaId\": 1,\n    \"estado\": \"RESPONDIDA\",\n    \"solucionSugerida\": \"Verifica el servicio DNS del controlador de dominio...\",\n    \"pasos\": [\"Verificar el estado del servicio DNS.\", \"Limpiar la cache del controlador.\"],\n    \"fuentes\": [\n      { \"articuloId\": 12, \"titulo\": \"DNS no resuelve dominios internos\", \"similitud\": 0.91 }\n    ]\n  }\n}"
+            },
+            {
+              "name": "200 SIN_RESULTADOS",
+              "originalRequest": {
+                "method": "POST",
+                "url": {
+                  "raw": "{{baseUrl}}/asistente/consultar"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"consultaId\": 7,\n    \"estado\": \"SIN_RESULTADOS\",\n    \"solucionSugerida\": null,\n    \"pasos\": [],\n    \"fuentes\": []\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "POST /asistente/consultar (descripcion vacia)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"incidenteId\": 3,\n  \"descripcion\": \"   \"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/asistente/consultar"
+            }
+          },
+          "response": [
+            {
+              "name": "400 DESCRIPCION_VACIA",
+              "originalRequest": {
+                "method": "POST",
+                "url": {
+                  "raw": "{{baseUrl}}/asistente/consultar"
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"error\": {\n    \"code\": \"DESCRIPCION_VACIA\",\n    \"message\": \"La descripcion no puede estar vacia.\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "POST /asistente/consultar (n8n caido)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"incidenteId\": 3,\n  \"descripcion\": \"Fallo controlado del asistente.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/asistente/consultar"
+            }
+          },
+          "response": [
+            {
+              "name": "502 ASISTENTE_NO_DISPONIBLE",
+              "originalRequest": {
+                "method": "POST",
+                "url": {
+                  "raw": "{{baseUrl}}/asistente/consultar"
+                }
+              },
+              "status": "Bad Gateway",
+              "code": 502,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"error\": {\n    \"code\": \"ASISTENTE_NO_DISPONIBLE\",\n    \"message\": \"El asistente no esta disponible en este momento.\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "RF06/RF07 Analitica",
+      "item": [
+        {
+          "name": "GET /analitica/dashboard",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/analitica/dashboard?fechaInicio=2026-09-01&fechaFin=2026-11-30"
+            }
+          },
+          "response": [
+            {
+              "name": "200 Todos los KPI",
+              "originalRequest": {
+                "method": "GET",
+                "url": {
+                  "raw": "{{baseUrl}}/analitica/dashboard"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"resumen\": { \"total\": 36, \"abiertos\": 4, \"enProgreso\": 5, \"resueltos\": 18, \"cerrados\": 9, \"porcentajeResolucion\": 75, \"promedioHoras\": 11.33 },\n    \"porCategoria\": [{ \"categoriaId\": 1, \"categoria\": \"Conectividad\", \"total\": 8, \"porcentaje\": 22.22 }],\n    \"tendenciaSemanal\": [{ \"semana\": \"2026-09-07\", \"total\": 6 }],\n    \"efectividadRag\": [],\n    \"calificaciones\": { \"total\": 0, \"promedio\": 0, \"histograma\": [] }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "GET /analitica/resumen",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/analitica/resumen"
+            }
+          }
+        },
+        {
+          "name": "GET /analitica/tendencia-semanal",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/analitica/tendencia-semanal"
+            }
+          }
+        },
+        {
+          "name": "GET /analitica/por-categoria",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/analitica/por-categoria"
+            }
+          }
+        },
+        {
+          "name": "GET /analitica/rag",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/analitica/rag"
+            }
+          }
+        },
+        {
+          "name": "GET /analitica/calificaciones",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/analitica/calificaciones"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "RF08 Historial y evaluacion",
+      "item": [
+        {
+          "name": "GET /incidentes/:id/asistencias",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/incidentes/{{incidenteId}}/asistencias"
+            }
+          },
+          "response": [
+            {
+              "name": "200 Historial cronologico",
+              "originalRequest": {
+                "method": "GET",
+                "url": {
+                  "raw": "{{baseUrl}}/incidentes/{{incidenteId}}/asistencias"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    {\n      \"consultaId\": 1,\n      \"pregunta\": \"La VPN conecta pero no resuelve nombres internos.\",\n      \"fecha\": \"2026-11-30T17:22:57.284Z\",\n      \"estado\": \"RESPONDIDA\",\n      \"respuesta\": {\n        \"respuestaId\": 1,\n        \"texto\": \"Verifica el servicio DNS del controlador de dominio...\",\n        \"fuentes\": [{ \"articuloId\": 12, \"titulo\": \"DNS no resuelve dominios internos\", \"similitud\": 0.91 }],\n        \"calificaciones\": []\n      }\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "POST /respuestas/:id/calificaciones",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"puntuacion\": 5,\n  \"comentario\": \"Resolvio el problema\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/respuestas/{{respuestaId}}/calificaciones"
+            }
+          },
+          "response": [
+            {
+              "name": "201 Calificacion persistida",
+              "originalRequest": {
+                "method": "POST",
+                "url": {
+                  "raw": "{{baseUrl}}/respuestas/{{respuestaId}}/calificaciones"
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": {\n    \"id\": 1,\n    \"respuestaId\": 1,\n    \"usuarioId\": 3,\n    \"puntuacion\": 5,\n    \"comentario\": \"Resolvio el problema\",\n    \"fecha\": \"2026-11-30T17:23:03.837Z\"\n  }\n}"
+            },
+            {
+              "name": "400 Puntuacion fuera de rango",
+              "originalRequest": {
+                "method": "POST",
+                "url": {
+                  "raw": "{{baseUrl}}/respuestas/{{respuestaId}}/calificaciones"
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"error\": {\n    \"code\": \"VALIDACION_FALLIDA\",\n    \"message\": \"La peticion contiene datos invalidos.\",\n    \"details\": { \"campos\": { \"puntuacion\": [\"Number must be less than or equal to 5\"] } }\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Catalogos",
+      "item": [
+        {
+          "name": "GET /categorias",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/categorias?page=1&limit=20"
+            }
+          }
+        },
+        {
+          "name": "POST /categorias",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Telefonia\",\n  \"descripcion\": \"Anexos y central telefonica\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/categorias"
+            }
+          }
+        },
+        {
+          "name": "GET /usuarios",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/usuarios?activo=true&page=1&limit=20"
+            }
+          }
+        },
+        {
+          "name": "POST /usuarios",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Tecnico Prueba\",\n  \"correo\": \"tecnico.prueba@example.com\",\n  \"password\": \"Secreta123\",\n  \"rol\": \"USUARIO\",\n  \"areaId\": 1\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/usuarios"
+            }
+          }
+        },
+        {
+          "name": "GET /areas",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/areas?activo=true"
+            }
+          }
+        },
+        {
+          "name": "POST /areas",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Soporte Nivel 2\",\n  \"descripcion\": \"Mesa de ayuda especializada\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/areas"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Interno",
+      "item": [
+        {
+          "name": "GET /internal/articulos-elegibles",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-internal-token",
+                "value": "{{internalToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/internal/articulos-elegibles"
+            }
+          },
+          "response": [
+            {
+              "name": "200 Articulos activos y verificados",
+              "originalRequest": {
+                "method": "GET",
+                "url": {
+                  "raw": "{{baseUrl}}/internal/articulos-elegibles"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"data\": [\n    {\n      \"id\": 1,\n      \"titulo\": \"Falla intermitente de DNS corporativo\",\n      \"contenidoHash\": \"b765bc89999f1a39497aa544d57954f978f194ec7...\",\n      \"fechaActualizacion\": \"2026-08-01T06:00:00.000Z\",\n      \"indexadoEn\": null\n    }\n  ]\n}"
+            },
+            {
+              "name": "401 Token invalido",
+              "originalRequest": {
+                "method": "GET",
+                "url": {
+                  "raw": "{{baseUrl}}/internal/articulos-elegibles"
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"error\": {\n    \"code\": \"TOKEN_INTERNO_INVALIDO\",\n    \"message\": \"El token interno es obligatorio o no es valido.\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

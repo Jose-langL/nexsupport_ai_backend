@@ -11,3 +11,11 @@ Esta carpeta concentra las pruebas que exigen captura y contraste con la base de
 | `reporte-pruebas.md` | Cierre | Documento consolidado de las 10 pruebas funcionales. |
 
 > No se versionan capturas con datos personales reales ni claves de API. Usa el seed sintético.
+
+## Archivos entregados
+
+- [`sql-integridad.md`](sql-integridad.md)
+- [`pruebas-backend.md`](pruebas-backend.md)
+- [`analitica.md`](analitica.md)
+- [`ci.md`](ci.md)
+- [`reporte-pruebas.md`](reporte-pruebas.md)

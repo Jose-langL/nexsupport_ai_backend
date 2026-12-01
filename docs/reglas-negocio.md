@@ -8,7 +8,7 @@ Estas reglas no son recomendaciones: son criterios que el backend hace cumplir e
 
 | ID | Regla | Capa que la aplica | Error / efecto | Prueba |
 |---|---|---|---|---|
-| **RN-01** | Una descripción vacía o con solo espacios no ejecuta el flujo inteligente. | Zod + servicio | `400 DESCRIPCION_VACIA`; no se crea `ConsultaIA` ni se llama a n8n | #7 |
+| **RN-01** | Una descripción vacía o con solo espacios no ejecuta el flujo inteligente. | Validación + servicio | `400 DESCRIPCION_VACIA`; no se crea `ConsultaIA` ni se llama a n8n | #7 |
 | **RN-02** | Solo artículos `activo = true AND verificado = true` pueden ser fuentes. | Servicio + PostgreSQL | La fuente se descarta; si no queda ninguna → `SIN_RESULTADOS` | #6 |
 | **RN-03** | Toda consulta IA tiene un estado auditable. | Servicio + PostgreSQL | `PENDIENTE → RESPONDIDA / SIN_RESULTADOS / ERROR` | #8 |
 | **RN-04** | El umbral y el `topK` son parámetros configurables y se aplican dos veces. | Servicio + n8n | Fuentes bajo el umbral se descartan; máximo `RAG_TOP_K` | #1, #2 |
@@ -18,7 +18,7 @@ Estas reglas no son recomendaciones: son criterios que el backend hace cumplir e
 | **RN-08** | El backend nunca expone entidades crudas ni secretos. | Servicios + `env.js` | Solo DTOs; `.env` fuera de Git | Auditoría |
 | **RN-09** | Los fallos de n8n/Gemini se manejan sin tumbar el servidor. | Cliente + servicio | `502`/`504` y `ConsultaIA = ERROR` | #8 |
 | **RN-10** | PostgreSQL es la fuente de verdad, no Qdrant. | Servicio | Toda fuente se revalida contra la BD | #6 |
-| **RN-11** | Las listas siempre están paginadas y acotadas. | Zod | `limit` máximo 100 | #4 |
+| **RN-11** | Las listas siempre están paginadas y acotadas. | Validación | `limit` máximo 100 | #4 |
 | **RN-12** | Desactivar un artículo lo saca de RAG de inmediato. | Servicio | `elegibleRag = false` y sincronización con Flujo 1 | #6 |
 
 ---
@@ -189,7 +189,7 @@ const articulos = await sql`
 
 ## 3. Matriz de validación por capa
 
-| Validación | Zod | Servicio | PostgreSQL |
+| Validación | `express-validator` | Servicio | PostgreSQL |
 |---|---|---|---|
 | Campos obligatorios y longitudes | ✅ | — | `NOT NULL`, `VARCHAR(n)` |
 | Enums (`prioridad`, `estado`) | ✅ | — | Tipo enum |

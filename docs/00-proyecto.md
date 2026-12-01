@@ -57,7 +57,7 @@ Base Relacional (PostgreSQL)            n8n (Flujos 1 y 2)
 | Componente | Tecnología | Responsabilidad |
 |---|---|---|
 | Frontend | HTML, CSS, JavaScript | Formularios, reportes, asistente RAG y visualización |
-| Backend | **Node.js 20 + Express + `postgres`** | API REST, validaciones Zod, SQL parametrizado, reglas de negocio y puente exclusivo hacia n8n |
+| Backend | **Node.js 20 + Express + `postgres`** | API REST, validaciones con `express-validator`, SQL parametrizado, reglas de negocio y puente exclusivo hacia n8n |
 | Base relacional | PostgreSQL 16 | Incidentes, usuarios, artículos, historial IA y calificaciones |
 | Base vectorial | Qdrant | Almacenamiento y búsqueda por similitud de embeddings |
 | Automatización | n8n | Flujo 1 (Indexación) y Flujo 2 (RAG) |

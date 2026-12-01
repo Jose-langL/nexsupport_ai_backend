@@ -18,13 +18,13 @@ El backend actual no es un esqueleto: es una API Express funcional con 20 endpoi
 
 La brecha principal no está en el CRUD, sino en la cadena de IA. El backend **delega embeddings, búsqueda vectorial y generación en dos webhooks de n8n**; no contiene los flujos, ni clientes de Qdrant/Gemini, ni configuración de esos servicios. Por eso RF03, RF04 y RF05 no pueden declararse implementados desde este repositorio: son **no verificables** con la evidencia disponible.
 
-La segunda brecha es de coherencia documental. En la auditoría, `01-requisitos.md` registraba como decisión del equipo Node.js **sin framework**, PostgreSQL con `pg` y validación propia; el código usaba **Express, Prisma y Zod**. T1 fue aprobado para continuar, pero sus decisiones DE-01 a DE-03 seguían marcadas como pendientes de aval y contradecían la implementación en ese momento. La decisión posterior sobre el driver se registra arriba; la migración de código sigue pendiente.
+La segunda brecha es de coherencia documental. En la auditoría, `01-requisitos.md` registraba como decisión del equipo Node.js **sin framework**, PostgreSQL con `pg` y validación propia; el código usaba **Express, Prisma y una librería de validación externa**. T1 fue aprobado para continuar, pero sus decisiones DE-01 a DE-03 seguían marcadas como pendientes de aval y contradecían la implementación en ese momento. La decisión posterior sobre el driver se registra arriba; la migración de código sigue pendiente.
 
 ### 1.1 Hallazgos principales
 
 | ID | Hallazgo | Severidad | Evidencia |
 |---|---|---|---|
-| **F-01** | La decisión de stack de T1 (sin framework, `pg`, validación propia) contradice el código (Express, Prisma, Zod) y la documentación del backend. | Crítica | `01-requisitos.md` §8; `package.json`; `src/app.js`; `docs/arquitectura.md` ADR-01 a ADR-03 |
+| **F-01** | La decisión de stack de T1 (sin framework, `pg`, validación propia) contradice el código (Express, Prisma, librería de validación externa) y la documentación del backend. | Crítica | `01-requisitos.md` §8; `package.json`; `src/app.js`; `docs/arquitectura.md` ADR-01 a ADR-03 |
 | **F-02** | La cadena RAG (Gemini, Qdrant, Flujo 1 y Flujo 2) no está en el repositorio; solo se invocan dos webhooks de n8n. | Crítica | `src/clients/n8n.client.js`; `src/services/asistente.service.js`; no hay workflows ni clientes Qdrant/Gemini |
 | **F-03** | Faltan los catálogos de categorías y usuarios y el endpoint interno de artículos elegibles; además no existe el endpoint opcional de casos similares. | Alta | `src/routes/index.js`; `01-requisitos.md` RF01/RF03/RF04 |
 | **F-04** | No existe estado de indexación (`indice_pendiente`, `fecha_indexado`) ni reintento; un fallo de n8n solo se registra en consola. | Alta | `src/services/articulos.service.js`; `prisma/schema.prisma` |
@@ -57,7 +57,7 @@ La segunda brecha es de coherencia documental. En la auditoría, `01-requisitos.
 | Runtime | Node.js >= 20, ESM | `package.json` | Coincide con T1 en el runtime. |
 | HTTP | Express 4 | `src/app.js`, `src/routes/` | Contradice DE-01 de T1 (sin framework). |
 | Persistencia | Prisma 6 + PostgreSQL 16 | `prisma/schema.prisma`, `src/config/prisma.js` | Contradice DE-02 de T1 (`pg`). |
-| Validación | Zod 3 | `src/schemas/`, `src/middlewares/validate.js` | Contradice DE-03 de T1 (validación propia). |
+| Validación | `express-validator` 7 | `src/schemas/`, `src/middlewares/validate.js` | Contradice DE-03 de T1 (validación propia). |
 | Cliente externo | `fetch` nativo con `AbortController` | `src/clients/n8n.client.js` | Único cliente externo del backend. |
 | Pruebas | Vitest + Supertest | `tests/`, `vitest.config.js` | 19 pruebas; 1 falla. |
 | Documentación API | OpenAPI 3 + Swagger UI | `src/docs/openapi.js` | 20 rutas documentadas. |
@@ -127,15 +127,15 @@ Para la migración, BE-DB-02 especifica `SERIAL`, `TIMESTAMP(3)`, `DECIMAL(5,4)`
 
 | Regla | Dónde se aplica | Evidencia |
 |---|---|---|
-| Descripción vacía no ejecuta el flujo | Zod + servicio | `src/schemas/asistente.schema.js`, `src/services/asistente.service.js` |
+| Descripción vacía no ejecuta el flujo | Validación + servicio | `src/schemas/asistente.schema.js`, `src/services/asistente.service.js` |
 | Solo artículos activos y verificados son fuentes | Servicio | `filtrarFuentesValidas` en `src/services/asistente.service.js` |
 | Toda consulta tiene estado auditable | Servicio + enum | `ConsultaIA` y transición `PENDIENTE → RESPONDIDA / SIN_RESULTADOS / ERROR` |
 | Umbral y `topK` se aplican dos veces | Backend y n8n | `RAG_SIMILARITY_THRESHOLD`, `RAG_TOP_K`; filtro en `filtrarFuentesValidas` |
 | Fecha de resolución no anterior a creación | PostgreSQL | `CHECK` en la migración |
-| Calificación entera de 1 a 5 | Zod + PostgreSQL | `calificarRespuestaSchema` y `CHECK` |
+| Calificación entera de 1 a 5 | Validación + PostgreSQL | `calificarRespuestaSchema` y `CHECK` |
 | Respuestas con DTO, sin entidades crudas | Controladores y servicios | `mapIncidente`, `mapArticulo` |
 | Errores con código estable | Middleware | `src/middlewares/errorHandler.js` |
-| Listados paginados | Zod | `common.schema.js`; `limit` máximo 100 |
+| Listados paginados | Validación | `common.schema.js`; `limit` máximo 100 |
 | Desactivar un artículo lo saca de RAG | Servicio | Revalidación en cada consulta y sincronización con n8n |
 
 ### 2.5 Integraciones e infraestructura
@@ -238,7 +238,7 @@ Eso cumple la parte de **gobierno y auditoría** de RF04/RF05, pero no demuestra
 | **B-30** | `docker-compose.yml` no levanta Qdrant ni n8n. | `docker-compose.yml` | El stack completo no es reproducible con un solo comando; depende de `doc/infra.md`. | Media |
 | **B-31** | `.env.example` no declara `QDRANT_*`, `GEMINI_API_KEY` ni `TOKEN_INTERNO_N8N`. | `.env.example` | Si el backend o n8n los necesitan, el arranque no está documentado de forma completa. | Media |
 | **B-32** | No hay pipeline de CI ni umbral de cobertura. | Repositorio | La calidad depende de ejecución manual. | Media |
-| **B-33** | No hay identificador de correlación por petición; solo logs de morgan y errores. | `src/app.js`; `src/middlewares/errorHandler.js` | RNF-03 pide trazabilidad; hoy no se puede seguir una consulta por su ID en los logs. | Media |
+| **B-33** | No hay identificador de correlación por petición; solo logs HTTP y de errores. | `src/app.js`; `src/middlewares/errorHandler.js` | RNF-03 pide trazabilidad; hoy no se puede seguir una consulta por su ID en los logs. | Media |
 | **B-34** | `docs/areas-y-tareas.md` afirma que `npm test` cubre los 4 caminos RAG; el camino exitoso falla. | `areas-y-tareas.md` BE-RAG-08/BE-QA-03 | La documentación de calidad no coincide con la ejecución real. | Media |
 | **B-35** | `README.md` §5 dice que BE-API cubre usuarios y categorías, pero no hay endpoints ni tareas de API para ellos. | `README.md`; `areas-y-tareas.md` | El plan de trabajo tiene un hueco que el frontend ya necesita. | Media |
 | **B-36** | `doc/SCRUM.md` mantiene Sprint 1 como "Planificado" y las historias como "Por hacer", aunque el código ya existe. | `doc/SCRUM.md` | El estado del proyecto no es confiable para la evaluación. | Baja |
@@ -272,7 +272,7 @@ Estas contradicciones ya estaban registradas en T1. Se repiten aquí porque el c
 |---|---|---|---|
 | **D-01** | T1 DE-01 dice Node.js **sin framework web**; el código usa Express. | `01-requisitos.md` §8; `package.json`; `src/app.js` | O se actualiza T1 para aceptar Express, o se refactoriza el servidor. `[DECISIÓN EQUIPO]` + `[PENDIENTE PROFESOR]` |
 | **D-02** | T1 DE-02 define PostgreSQL con SQL parametrizado; el código auditado usa Prisma. | `01-requisitos.md` §8; `prisma/schema.prisma` | Decisión posterior: se mantiene PostgreSQL con el paquete `postgres`; la persistencia actual debe migrarse desde Prisma. |
-| **D-03** | T1 DE-03 dice validación propia y Zod solo si el profesor lo aprueba; el código usa Zod en todas las rutas. | `01-requisitos.md` §8; `src/schemas/` | O se aprueba Zod, o se reemplaza. `[DECISIÓN EQUIPO]` + `[PENDIENTE PROFESOR]` |
+| **D-03** | T1 DE-03 dice validación propia y una librería externa solo si el profesor la aprueba; el código usa `express-validator` en todas las rutas. | `01-requisitos.md` §8; `src/schemas/` | O se aprueba `express-validator`, o se reemplaza. `[DECISIÓN EQUIPO]` + `[PENDIENTE PROFESOR]` |
 | **D-04** | T1 propone `/api/chat`, `/calificacion` y `/efectividad-rag`; el código y `api-contract.md` usan `/api/asistente/consultar`, `/calificaciones` y `/rag`. | `01-requisitos.md` §3; `src/routes/`; `docs/api-contract.md` | T4 debe fijar una sola forma y corregir la otra. `[DECISIÓN EQUIPO]` |
 | **D-05** | La numeración RN no coincide: T1 RN-09 es la calificación 1–5; `docs/reglas-negocio.md` RN-09 son fallos de n8n/Gemini. | `01-requisitos.md` §4; `docs/reglas-negocio.md` | Unificar la tabla RN antes de T9; hoy la trazabilidad es ambigua. `[DECISIÓN EQUIPO]` |
 | **D-06** | `README.md` dice "stack definitivo" y que "sustituye por completo" Spring Boot; T1 mantiene la decisión como pendiente de aval. | `README.md`; `01-requisitos.md` §8 | Suavizar el README o dejar el marcador visible. `[PENDIENTE PROFESOR]` |

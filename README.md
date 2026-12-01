@@ -15,12 +15,14 @@ API REST del proyecto **Next Support**. Este repositorio contiene la implementac
 | Framework HTTP | Express | 4.x | Routers, middlewares, CORS, JSON |
 | Driver SQL | `postgres` (Postgres.js) | — | Conexión PostgreSQL y consultas SQL parametrizadas |
 | Base de datos | PostgreSQL | 16 | Fuente de verdad relacional; esquema y seed en SQL |
-| Validación | Zod | 3.x | Body, query y params tipados en runtime |
+| Validación | `express-validator` | 7.x | Body, query y params con cadenas declarativas |
+| Límite de peticiones | `express-rate-limit` | 8.x | 120 peticiones por minuto y por IP |
+| Cabeceras de seguridad | Middleware propio | — | CSP, `nosniff`, `X-Frame-Options`, `Referrer-Policy` |
 | Documentación API | OpenAPI 3 + Swagger UI | — | `/api/docs` y `/api/openapi.json` |
 | Cliente HTTP | `fetch` nativo + `AbortController` | Node >= 18 | Webhooks de n8n con timeout |
-| Pruebas | Vitest + Supertest | — | Unitarias de esquemas/servicios e integración |
-| Logs | morgan | — | Trazas HTTP en desarrollo/producción |
-| Autenticación | Login de usuarios activos | — | `usuarios.activo` y `areas.activo`; mecanismo de sesión `[DECISIÓN EQUIPO]` |
+| Pruebas | Vitest + Supertest | — | Unitarias de validación/servicios e integración |
+| Logs | Middleware propio `requestLogger` | — | Método, ruta, estado, duración y `x-request-id` |
+| Autenticación | JWT + bcrypt | — | Login con `password_hash` bcrypt y token Bearer; roles `ADMINISTRADOR`/`USUARIO`; `/api/internal/*` usa token de servicio |
 | Contenedores | Docker + Docker Compose | — | `backend` + `db` para desarrollo local |
 
 ### ¿Por qué este stack?
@@ -28,7 +30,8 @@ API REST del proyecto **Next Support**. Este repositorio contiene la implementac
 - **Un solo lenguaje (JavaScript)** para frontend y backend: menos fricción para el equipo y para la evaluación.
 - **Express** es explícito y fácil de auditar: cada capa se ve en un archivo pequeño.
 - **PostgreSQL + SQL versionado** mantienen el modelo relacional y permiten verificar directamente las consultas de analítica. No se usará Prisma ni otro ORM.
-- **Zod** hace que las validaciones sean código ejecutable y no solo documentación.
+- **`express-validator`** declara las reglas de cada endpoint junto a la ruta y conserva los mensajes por campo.
+- **`express-rate-limit` y middlewares propios** cubren límite de peticiones, cabeceras de seguridad y trazas HTTP sin dependencias adicionales.
 
 Las decisiones completas están en [docs/arquitectura.md](docs/arquitectura.md).
 
@@ -49,24 +52,28 @@ Las decisiones completas están en [docs/arquitectura.md](docs/arquitectura.md).
 ├── database/
 │   ├── schema.sql                # Esquema PostgreSQL: nueve entidades, FKs e índices
 │   └── seed.sql                  # Datos sintéticos para desarrollo
+├── scripts/
+│   ├── migrate.js                # Aplica schema.sql solo si la BD está vacía
+│   └── seed.js                   # Aplica seed.sql (idempotente por TRUNCATE)
 ├── src/
 │   ├── app.js                    # Composición de Express
 │   ├── server.js                 # Arranque y apagado ordenado
 │   ├── config/
-│   │   ├── env.js                # Validación de variables con Zod
-│   │   └── db.js                 # Conexión PostgreSQL (objetivo)
+│   │   ├── env.js                # Validación de variables sin dependencias
+│   │   └── db.js                 # Conexión PostgreSQL (Postgres.js)
 │   ├── routes/                   # Un router por área funcional
 │   ├── controllers/              # Traducción HTTP -> servicio
-│   ├── services/                 # Reglas de negocio
-│   ├── schemas/                  # Validaciones Zod
-│   ├── middlewares/              # validate, notFound, errorHandler
-│   ├── clients/                  # n8n.client.js
+│   ├── services/                 # Reglas de negocio y SQL
+│   ├── schemas/                  # Cadenas de express-validator
+│   ├── middlewares/              # validate, rateLimit, headers, logger, errores
+│   ├── clients/                  # n8n.client.js y errores del cliente
 │   ├── constants/                # Enums de dominio
-│   ├── utils/                    # asyncHandler, hash, texto
+│   ├── errors/                   # AppError
+│   ├── utils/                    # asyncHandler, hash, formato, mappers, SQL
 │   └── docs/openapi.js           # Especificación Swagger
 ├── tests/
 │   ├── setup.js
-│   └── unit/                     # Pruebas de esquemas y servicios
+│   └── unit/                     # Pruebas de esquemas, servicio RAG y HTTP
 └── docs/
     ├── 00-proyecto.md            # Visión general del proyecto
     ├── 01-requisitos.md          # RF, RN, TF, RNF y trazabilidad
@@ -96,16 +103,27 @@ Las decisiones completas están en [docs/arquitectura.md](docs/arquitectura.md).
 ```bash
 cp .env.example .env          # completar DATABASE_URL y URLs de n8n
 npm install
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/schema.sql
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/seed.sql
+npm run db:migrate            # aplica database/schema.sql si la BD está vacía
+npm run db:seed               # carga los datos sintéticos
 npm run dev                   # API en http://localhost:3000/api
 ```
+
+Si prefieres `psql`, los scripts equivalen a ejecutar `database/schema.sql` y luego
+`database/seed.sql` con `-v ON_ERROR_STOP=1`. El seed es destructivo: trunca las
+nueve tablas antes de insertar.
 
 Comprobaciones rápidas:
 
 ```bash
 curl http://localhost:3000/api/health
-curl http://localhost:3000/api/analitica/dashboard
+
+TOKEN=$(curl -s -X POST http://localhost:3000/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"correo":"ana.morales@example.com","password":"NextSupport#2026"}' \
+  | jq -r '.data.token')
+
+curl -H "Authorization: Bearer $TOKEN" \
+  http://localhost:3000/api/analitica/dashboard
 ```
 
 Swagger UI: <http://localhost:3000/api/docs>
@@ -147,7 +165,12 @@ Todas se validan al arrancar en `src/config/env.js`. Si falta una obligatoria, e
 | `N8N_WEBHOOK_INDEX_URL` | **Sí** | `http://localhost:5678/webhook/indexar-articulos` | Flujo 1 |
 | `N8N_TIMEOUT_MS` | No | `30000` | Timeout de n8n |
 | `RAG_SIMILARITY_THRESHOLD` | No | `0.68` | Umbral calibrado |
-| `RAG_TOP_K` | No | `5` | Máximo de fuentes |
+| `RAG_TOP_K` | No | `5` | Máximo de fuentes (3–5) |
+| `JWT_SECRET` | **Sí** | `cambiar-secreto-jwt-de-al-menos-32-caracteres` | Firma HS256 de los tokens (mínimo 32 caracteres) |
+| `JWT_EXPIRES_IN` | No | `8h` | Vigencia del token (`15m`, `8h`, `7d`) |
+| `BCRYPT_ROUNDS` | No | `10` | Costo de bcrypt (8–15) |
+| `DB_POOL_MAX` | No | `10` | Conexiones máximas del pool |
+| `INTERNAL_API_TOKEN` | No | `cambiar-token-interno` | Token del endpoint interno de n8n |
 
 > [!CAUTION]
 > `.env` está en `.gitignore`. El repositorio solo contiene `.env.example` con valores ficticios. Nunca se versionan `GEMINI_API_KEY`, contraseñas ni tokens.
@@ -183,10 +206,14 @@ El backend se divide en **7 áreas técnicas**. Cada una tiene tareas con ID, ar
 
 ## 6. Endpoints implementados
 
+Salvo `GET /api/health`, `POST /api/auth/login`, `/api/docs` y `/api/internal/*`, todos los endpoints exigen `Authorization: Bearer <token>`.
+
 | Método | Ruta | Requerimiento | Descripción |
 |---|---|---|---|
 | `GET` | `/api/health` | — | Estado de API y PostgreSQL |
-| `POST` | `/api/incidentes` | RF01 | Crear incidente |
+| `POST` | `/api/auth/login` | — | Validar correo/contraseña bcrypt y emitir JWT |
+| `GET` | `/api/auth/me` | — | Perfil del usuario autenticado |
+| `POST` | `/api/incidentes` | RF01 | Crear incidente (por defecto a nombre del token) |
 | `GET` | `/api/incidentes` | RF01 | Listar con filtros y paginación |
 | `GET` | `/api/incidentes/:id` | RF01 | Detalle + consultas IA |
 | `PATCH` | `/api/incidentes/:id/estado` | RF01 | Cambiar estado y fecha de resolución |
@@ -198,22 +225,48 @@ El backend se divide en **7 áreas técnicas**. Cada una tiene tareas con ID, ar
 | `PATCH` | `/api/articulos/:id/estado` | RF02 | Activar/verificar |
 | `POST` | `/api/articulos/reindexar` | RF03 | Disparar Flujo 1 de n8n |
 | `POST` | `/api/asistente/consultar` | RF04, RF05 | Consulta RAG validada |
-| `POST` | `/api/respuestas/:id/calificaciones` | RF08 | Calificar 1–5; persistencia objetivo: una calificación por respuesta |
+| `POST` | `/api/respuestas/:id/calificaciones` | RF08 | Calificar 1–5; UPSERT por `usuario_id` + `respuesta_id` |
 | `GET` | `/api/analitica/resumen` | RF06 | KPI-01/02/03 |
 | `GET` | `/api/analitica/tendencia-semanal` | RF06 | KPI-04 |
 | `GET` | `/api/analitica/por-categoria` | RF06 | KPI-05 |
 | `GET` | `/api/analitica/rag` | RF06 | KPI-06 |
 | `GET` | `/api/analitica/calificaciones` | RF06 | KPI-07 |
 | `GET` | `/api/analitica/dashboard` | RF06, RF07 | Todos los KPI en una respuesta |
+| `POST` | `/api/categorias` | — | Crear categoría (solo `ADMINISTRADOR`) |
+| `GET` | `/api/categorias` | — | Listar categorías |
+| `GET` | `/api/categorias/:id` | — | Detalle de categoría |
+| `POST` | `/api/usuarios` | — | Crear usuario con bcrypt (solo `ADMINISTRADOR`) |
+| `GET` | `/api/usuarios` | — | Listar usuarios (solo `ADMINISTRADOR`) |
+| `GET` | `/api/usuarios/:id` | — | Detalle de usuario (solo `ADMINISTRADOR`) |
+| `POST` | `/api/areas` | — | Crear área (solo `ADMINISTRADOR`) |
+| `GET` | `/api/areas` | — | Listar áreas |
+| `GET` | `/api/internal/articulos-elegibles` | RF03 | Artículos `activo && verificado` para n8n (token interno) |
 
 Contratos detallados, ejemplos y códigos de error: [docs/api-contract.md](docs/api-contract.md).
 
-### Usuarios y calificaciones (modelo objetivo)
+### Usuarios, áreas y calificaciones
 
-- **Usuarios:** el modelo incluye `password_hash`, `rol`, `area` como texto y `activo`. No define mecanismo de sesión ni endpoints de autenticación.
-- **Áreas:** no existe tabla `areas`; `usuarios.area` conserva el nombre del área directamente.
-- **Calificaciones:** cada respuesta admite como máximo una calificación total mediante `UNIQUE (respuesta_id)`. La fila identifica al usuario que la emitió mediante `usuario_id`.
-- **Estado:** el esquema de referencia y sus ocho entidades están en [docs/base-de-datos/README.md](docs/base-de-datos/README.md). Su aplicación en Prisma y migraciones debe verificarse por separado.
+- **Autenticación (JWT + bcrypt):** `POST /api/auth/login` valida `correo` y
+  `password` contra `usuarios.password_hash` con bcrypt y emite un JWT HS256.
+  El middleware `requireAuth` comprueba la firma, la expiración y que el usuario y
+  su área sigan activos. `JWT_SECRET` es obligatorio.
+- **Credenciales sintéticas del seed:** todos los usuarios usan la contraseña
+  `NextSupport#2026`. Ejemplos: `ana.morales@example.com` (`ADMINISTRADOR`) y
+  `maria.gomez@example.com` (`USUARIO`). No usar en producción.
+- **Identidad:** si el body omite `usuarioId`/`autorId`, se usa el usuario del token.
+  Un `USUARIO` no puede indicar otro id; un `ADMINISTRADOR` sí.
+- **Roles:** la gestión de usuarios y la creación de áreas/categorías exigen rol
+  `ADMINISTRADOR`. El resto de operaciones requiere solo un token válido.
+- **Áreas:** tabla propia `areas` (`id`, `nombre`, `descripcion`, `activo`).
+  `usuarios.area_id` es una clave foránea; la API devuelve `area: { id, nombre }`.
+- **Calificaciones:** `UNIQUE (usuario_id, respuesta_id)` permite una calificación
+  por usuario y respuesta. El servicio hace `UPSERT`: si el mismo usuario vuelve a
+  calificar, actualiza `puntuacion`, `comentario` y `fecha`.
+- **Autor de artículos y usuario de consultas:** son `NOT NULL` en el esquema. La
+  API los toma del token autenticado; si se envían `autorId`/`usuarioId`, solo un
+  administrador puede indicar un usuario distinto.
+- **Estado:** el esquema de referencia y sus nueve entidades están en
+  [docs/base-de-datos/README.md](docs/base-de-datos/README.md).
 
 ---
 
@@ -223,7 +276,7 @@ Contratos detallados, ejemplos y códigos de error: [docs/api-contract.md](docs/
 Frontend
   │  POST /api/asistente/consultar { incidenteId, descripcion }
   ▼
-Express + Zod (descripción no vacía)
+Express + express-validator (descripción no vacía)
   │
   ▼
 asistente.service.js
@@ -253,8 +306,8 @@ La base relacional siempre gana: aunque Qdrant devuelva un artículo, si en Post
 
 1. **ESM obligatorio:** `import`/`export`, `"type": "module"` en `package.json`.
 2. **Capas:** router → controller → service → repositorio SQL (`postgres`). Los controladores no contienen reglas de negocio.
-3. **Validación:** toda entrada pasa por Zod en `src/schemas/`. No se confía en el frontend.
-4. **Errores:** `AppError` con `statusCode` y `code` estable. El handler central traduce errores de PostgreSQL y Zod.
+3. **Validación:** toda entrada pasa por `express-validator` en `src/schemas/` y por el middleware `validate`. No se confía en el frontend.
+4. **Errores:** `AppError` con `statusCode` y `code` estable. El handler central traduce errores de PostgreSQL y de validación.
 5. **Respuesta exitosa:** `{ "data": ... }`; listas añaden `paginacion`.
 6. **Respuesta de error:** `{ "error": { "code", "message", "details"? } }`.
 7. **Fechas:** ISO-8601 en JSON; `TIMESTAMP(3)` en PostgreSQL.
@@ -266,13 +319,13 @@ La base relacional siempre gana: aunque Qdrant devuelva un artículo, si en Post
 
 ## 9. Calidad y evidencias mínimas
 
-- [ ] `npm test` en verde.
-- [ ] `npm run lint` sin errores.
-- [ ] Swagger responde en `/api/docs` y documenta todos los endpoints.
-- [ ] Colección Postman con las 10 pruebas funcionales.
-- [ ] Evidencia de las pruebas #6, #7, #8 y #10 (las que dependen del backend).
-- [ ] Cero secretos en el repositorio.
-- [ ] `AI_USAGE.md` actualizado por sprint.
+- [x] `npm test` en verde (36 pruebas unitarias y HTTP).
+- [x] `npm run lint` sin errores.
+- [x] Swagger responde en `/api/docs` y documenta todos los endpoints.
+- [x] Colección Postman con las 10 pruebas funcionales en `docs/postman/`.
+- [x] Evidencia de las pruebas #6, #7, #8 y #10 en `docs/evidencias/`.
+- [x] Cero secretos en el repositorio (solo `.env.example`).
+- [x] `AI_USAGE.md` actualizado por sprint.
 
 ---
 
@@ -286,4 +339,4 @@ La base relacional siempre gana: aunque Qdrant devuelva un artículo, si en Post
 | [docs/api-contract.md](docs/api-contract.md) | Contratos HTTP, ejemplos request/response y errores. |
 | [docs/reglas-negocio.md](docs/reglas-negocio.md) | RN-01 a RN-12, dónde se aplican y qué prueba las valida. |
 | [docs/arquitectura.md](docs/arquitectura.md) | Capas, flujos, decisiones (ADRs) y seguridad. |
-| [docs/base-de-datos/README.md](docs/base-de-datos/README.md) | Modelo objetivo de ocho tablas, columnas, restricciones y relaciones. |
+| [docs/base-de-datos/README.md](docs/base-de-datos/README.md) | Modelo objetivo de nueve tablas, columnas, restricciones y relaciones. |

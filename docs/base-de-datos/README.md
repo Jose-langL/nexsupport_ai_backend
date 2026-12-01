@@ -53,7 +53,7 @@ usuarios 1 ─── N articulos_conocimiento (autor)
 1. Solo artículos con `activo = TRUE` y `verificado = TRUE` pueden aceptarse como fuentes, aunque Qdrant los devuelva.
 2. `consultas_ia.estado` conserva el resultado auditable del proceso. Solo una consulta respondida debe tener una fila en `respuestas_ia`; la relación uno a cero/uno está respaldada por la unicidad de `respuestas_ia.consulta_id`.
 3. Una persona puede calificar respuestas distintas, pero no duplicar su calificación sobre una misma respuesta. El índice único es `(usuario_id, respuesta_id)`; una nueva calificación de la misma pareja debe actualizar la fila existente.
-4. Un usuario o área inactivos se conservan para el historial. `usuarios.activo` forma parte de la elegibilidad de acceso. La política para usuarios cuyo `area` está inactiva debe resolverse con autenticación.
+4. Un usuario o área inactivos se conservan para el historial. El login y cada petición autenticada requieren que tanto el usuario como su área estén activos.
 5. No se devuelve una fila SQL directamente desde la API; los servicios construyen DTOs.
 
 ## 4. Índices declarados
@@ -71,7 +71,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/seed.sql
 
 `seed.sql` comienza con `TRUNCATE ... RESTART IDENTITY CASCADE`; por tanto, es un seed destructivo para las tablas incluidas y debe usarse solo en una base de desarrollo o de pruebas que se pueda limpiar.
 
-Los `password_hash` del seed son marcadores ficticios y no son credenciales válidas. No deben usarse para autenticación real.
+Los `password_hash` del seed son hashes bcrypt de la contraseña de demostración `NextSupport#2026`. Son credenciales solo para desarrollo y no deben usarse en producción.
 
 ## 6. Verificación del modelo
 
@@ -104,9 +104,9 @@ La primera consulta debe devolver `9`; las demás deben devolver cero (la consul
 
 | Tema | Estado |
 |---|---|
-| Algoritmo y costo para generar `password_hash` | Definir en la implementación de autenticación. |
-| Sesión, token y autorización por rol | El esquema persiste rol y estado, pero el mecanismo de autenticación aún debe especificarse. |
-| Acceso de usuarios asociados a áreas inactivas | Definir la política de login. |
+| Algoritmo y costo para generar `password_hash` | bcrypt; costo configurable mediante `BCRYPT_ROUNDS` (predeterminado: 10). |
+| Sesión, token y autorización por rol | JWT HS256 Bearer, firmado con `JWT_SECRET` y con vigencia configurable mediante `JWT_EXPIRES_IN`; las rutas validan el usuario y su rol. |
+| Acceso de usuarios asociados a áreas inactivas | Denegado tanto al iniciar sesión como al validar cada petición autenticada. |
 | Historial de calificaciones preexistentes | El esquema actual requiere `usuario_id`; si se importan datos antiguos sin autor, definir el backfill antes de la carga. |
 | Migraciones SQL incrementales | Crear y documentar un flujo de migraciones SQL; no introducir Prisma ni otro ORM. |
 

@@ -12,3 +12,8 @@ Exporta aquí la colección `next-support.postman_collection.json` con carpetas 
 | RF08 Historial | `GET /api/incidentes/:id/asistencias`, `POST /api/respuestas/:id/calificaciones` |
 
 Cada request debe incluir un ejemplo de respuesta exitosa y otro de error (`{ error: { code, message } }`). La variable `baseUrl` debe apuntar a `http://localhost:3000/api`.
+
+La colección implementada está en
+[`next-support.postman_collection.json`](next-support.postman_collection.json) e
+incluye las carpetas RF01–RF08, catálogos e integración interna. Variables:
+`baseUrl`, `incidenteId`, `articuloId`, `respuestaId` e `internalToken`.

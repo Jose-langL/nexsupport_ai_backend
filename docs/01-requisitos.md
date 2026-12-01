@@ -336,7 +336,7 @@ El enunciado no tiene una sección de RNF. Estos se desprenden de las reglas, la
 | **RNF-02** | Errores controlados | Respuestas de error con `code`, `message` y `details`; sin trazas ni claves; timeout en cada cliente externo; estado `ERROR` persistido cuando corresponde. | Manejador de errores, clientes externos. | — |
 | **RNF-03** | Trazabilidad | Cada consulta guarda incidente, pregunta, fecha, estado, respuesta y fuentes; logs con identificador de correlación por petición. | Servicio de consultas, logging. | — |
 | **RNF-04** | Reproducibilidad de cálculos | SQL parametrizado y versionado; seed con semilla fija documentada; los mismos datos producen los mismos indicadores; ninguna cifra generada por IA. | Repositorio SQL, seed, T7/T8. | — |
-| **RNF-05** | Validación de entradas | Validación propia antes de tocar la base o llamar a un servicio externo; mensajes por campo; rechazo de tipos y rangos inválidos. | Capa de validación. | Zod `[PENDIENTE PROFESOR]`. |
+| **RNF-05** | Validación de entradas | Validación propia antes de tocar la base o llamar a un servicio externo; mensajes por campo; rechazo de tipos y rangos inválidos. | Capa de validación. | `express-validator` (aprobado por el equipo). |
 | **RNF-06** | Idempotencia de indexación | Reejecutar el Flujo 1 no duplica puntos; upsert por ID determinista. | n8n, Qdrant. | — |
 | **RNF-07** | Privacidad en Qdrant | Payload solo con IDs y clasificación; sin correo, nombre ni descripción libre del usuario. | Cliente Qdrant. | `[DECISIÓN EQUIPO]`. |
 | **RNF-08** | Timeouts y reintentos | Cada llamada externa tiene timeout; como máximo un reintento con espera corta; el agotamiento de cuota se traduce a un código interno. | Clientes Gemini, Qdrant, n8n. | — |
@@ -397,7 +397,7 @@ El enunciado no tiene una sección de RNF. Estos se desprenden de las reglas, la
 |---|---|---|---|---|
 | DE-01 | Backend Node.js 20+ con módulos ES, sin framework web; servidor `http` nativo y router propio. | `[DECISIÓN EQUIPO]` | RF01–RF08 y RN-01. | ADR en T2. |
 | DE-02 | PostgreSQL 16 con el paquete npm `postgres` (Postgres.js) y SQL parametrizado; no se usará Prisma ni otro ORM. | Definido | RF01, RF02, RF06, RF08; RNF-04. | ADR-02 en `docs/arquitectura.md`. |
-| DE-03 | Validación propia, sin librería; Zod solo si el profesor lo aprueba. | `[DECISIÓN EQUIPO]` + `[PENDIENTE PROFESOR]` | RNF-05; TF-07. | ADR en T2. |
+| DE-03 | Validación con `express-validator`, rechazo de campos desconocidos y mensajes por campo. | Definido | RNF-05; TF-07. | ADR-03 en `docs/arquitectura.md`. |
 | DE-04 | Gemini obligatorio para embeddings y generación; OpenRouter solo como alternativa no activa. | `[DECISIÓN EQUIPO]` + `[PENDIENTE PROFESOR]` | RF03, RF04, RF05; VAC-07. | ADR en T2 y T5. |
 | DE-05 | Dos colecciones Qdrant: `articulos` (solo elegibles, única fuente) e `incidentes` (casos parecidos, nunca fuente). | `[DECISIÓN EQUIPO]` | RF03, RF04; RN-13. | ADR en T2 y T5. |
 | DE-06 | n8n orquesta dos flujos: indexación y chatbot. | `[DECISIÓN EQUIPO]` | RF03, RF05. | ADR en T2 y T5. |
@@ -409,7 +409,7 @@ El enunciado no tiene una sección de RNF. Estos se desprenden de las reglas, la
 
 1. ¿Se aprueba Node.js 20+ sin framework en lugar de Spring Boot? (VAC-06)
 2. ¿Se aprueba Gemini obligatorio y OpenRouter solo como alternativa no activa? El enunciado nombra OpenRouter en RF03 y §11. (VAC-07)
-3. ¿Se aprueba Zod como librería de validación? (DE-03)
+3. ¿Se aprueba `express-validator` como librería de validación? (DE-03)
 4. ¿Cuál es la lista definitiva de indicadores de la sección 6? Llegó vacía. (VAC-03)
 5. ¿El Flujo 1 lo dispara n8n leyendo del backend, o el backend lo dispara? (VAC-04)
 6. ¿Cuál es el volumen mínimo y la distribución de datos iniciales de la sección 9? (VAC-05)

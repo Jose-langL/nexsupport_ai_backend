@@ -19,17 +19,19 @@ Especificación cruda: `http://localhost:3000/api/openapi.json`
 | Listas | `{ "data": [...], "paginacion": { page, limit, total, totalPaginas } }` |
 | Error | `{ "error": { "code", "message", "details"? } }` |
 | Paginación | `page >= 1`, `limit` entre 1 y 100, defaults `1` y `20` |
-| Autenticación | No implementada en esta entrega; el backend sigue siendo el único punto de entrada |
+| Autenticación | No implementada en el MVP (ADR-06). El endpoint `/api/internal/*` exige la cabecera `x-internal-token` para n8n |
 
 ### Códigos de error estables
 
 | HTTP | `code` | Cuándo ocurre |
 |---|---|---|
-| 400 | `VALIDACION_FALLIDA` | Zod rechaza body, query o params |
+| 400 | `VALIDACION_FALLIDA` | La validación rechaza body, query o params |
 | 400 | `DESCRIPCION_VACIA` | Consulta RAG con texto vacío o solo espacios (Prueba #7) |
 | 400 | `CATEGORIA_INEXISTENTE` | Alta de incidente con categoría inexistente |
-| 400 | `USUARIO_INEXISTENTE` | Alta de incidente con usuario inexistente |
+| 400 | `USUARIO_INEXISTENTE` | Alta de incidente, artículo o calificación con usuario inexistente |
+| 400 | `AREA_INEXISTENTE` | Alta de usuario con área inexistente o inactiva |
 | 400 | `JSON_INVALIDO` | El body no es JSON válido |
+| 401 | `TOKEN_INTERNO_INVALIDO` | Falta o no coincide `x-internal-token` en `/api/internal/*` |
 | 404 | `RUTA_NO_ENCONTRADA` | Endpoint inexistente |
 | 404 | `INCIDENTE_NO_ENCONTRADO` | Incidente inexistente |
 | 404 | `ARTICULO_NO_ENCONTRADO` | Artículo inexistente |
@@ -38,6 +40,7 @@ Especificación cruda: `http://localhost:3000/api/openapi.json`
 | 409 | `REGISTRO_DUPLICADO` | Violación de una restricción `UNIQUE` de PostgreSQL |
 | 409 | `REFERENCIA_INVALIDA` | Violación de una clave foránea de PostgreSQL |
 | 413 | `CUERPO_DEMASIADO_GRANDE` | El body supera el límite de 1 MB |
+| 429 | `DEMASIADAS_PETICIONES` | Se superan 120 peticiones por minuto desde la misma IP |
 | 502 | `N8N_RESPUESTA_INVALIDA` | n8n devuelve una respuesta con formato inválido |
 | 502 | `ASISTENTE_NO_DISPONIBLE` | n8n/Gemini caído, error de red o HTTP de error (Prueba #8) |
 | 502 | `ASISTENTE_ERROR` | n8n devuelve `estado: "ERROR"` |
@@ -384,6 +387,9 @@ Ambos campos son opcionales: `articuloId` limita la reindexación a un artículo
 }
 ```
 
+`usuarioId` es opcional: si se omite, la consulta se atribuye al usuario del
+incidente. Si se envía, debe existir (`400 USUARIO_INEXISTENTE`).
+
 **200 — RESPONDIDA**
 
 ```json
@@ -473,7 +479,12 @@ Ambos campos son opcionales: `articuloId` limita la reindexación a un artículo
 
 ### `POST /api/respuestas/:id/calificaciones`
 
-El `usuario_id` requerido por PostgreSQL se obtiene de la identidad autenticada; no se acepta como dato confiable del body. El mecanismo de autenticación sigue pendiente de especificación. La restricción `UNIQUE (usuario_id, respuesta_id)` permite una sola fila por usuario y respuesta. Si el mismo usuario vuelve a enviar una calificación para esa respuesta, el servicio actualiza la fila existente.
+El MVP no implementa autenticación (ADR-06) y `calificaciones.usuario_id` es `NOT NULL`.
+El servicio usa `usuarioId` del body si se envía (validando que exista) o, por defecto,
+el usuario dueño de la consulta asociada a la respuesta. La restricción
+`UNIQUE (usuario_id, respuesta_id)` permite una sola fila por usuario y respuesta: si
+el mismo usuario vuelve a calificar, el servicio actualiza `puntuacion`, `comentario`
+y `fecha` (UPSERT) y responde igualmente `201`.
 
 **Request**
 
@@ -488,6 +499,7 @@ El `usuario_id` requerido por PostgreSQL se obtiene de la identidad autenticada;
   "data": {
     "id": 3,
     "respuestaId": 4,
+    "usuarioId": 3,
     "puntuacion": 5,
     "comentario": "Resolvió el problema en el primer intento.",
     "fecha": "2026-11-28T14:35:00.000Z"
@@ -495,9 +507,12 @@ El `usuario_id` requerido por PostgreSQL se obtiene de la identidad autenticada;
 }
 ```
 
-**Errores:** `400 VALIDACION_FALLIDA` (puntuación no entera o fuera de 1–5), `404 RESPUESTA_NO_ENCONTRADA`. El código HTTP para el alta frente a una actualización queda pendiente de definir con la implementación de autenticación.
+**Errores:** `400 VALIDACION_FALLIDA` (puntuación no entera o fuera de 1–5),
+`400 USUARIO_INEXISTENTE` (si se envía `usuarioId` y no existe),
+`404 RESPUESTA_NO_ENCONTRADA`.
 
-> **Persistencia objetivo:** `calificaciones` requiere `usuario_id` y tiene `UNIQUE (respuesta_id)`, por lo que solo admite una fila por respuesta en total. Este contrato de API refleja el comportamiento HTTP descrito para el backend; al implementar el modelo objetivo debe definirse cómo se obtiene el usuario autenticado y qué ocurre si se vuelve a enviar una calificación. Véase [modelo de base de datos](base-de-datos/README.md).
+> El promedio y el histograma de `/api/analitica/calificaciones` se calculan con las
+> filas reales de `calificaciones`; no se inventan valores.
 
 ---
 
@@ -592,7 +607,92 @@ Devuelve en una sola respuesta `{ resumen, porCategoria, tendenciaSemanal, efect
 
 ---
 
-## 8. Ejemplos rápidos con cURL
+## 8. Catálogos e integración interna
+
+Estos endpoints cierran las brechas de catálogos detectadas en [02-brechas.md](02-brechas.md):
+el frontend necesita listar categorías, usuarios y áreas sin depender de SQL directo.
+
+### `GET /api/categorias` · `POST /api/categorias` · `GET /api/categorias/:id`
+
+**POST** acepta `{ "nombre": "Conectividad", "descripcion": "Redes y enlaces" }` y
+responde `201` con `{ data: { id, nombre, descripcion } }`.
+**GET** acepta `busqueda`, `page` y `limit` y devuelve la lista paginada. El detalle
+responde `404 REGISTRO_NO_ENCONTRADO` si no existe. El nombre es `UNIQUE`, por lo que
+un duplicado devuelve `409 REGISTRO_DUPLICADO`.
+
+### `GET /api/usuarios` · `POST /api/usuarios` · `GET /api/usuarios/:id`
+
+**POST** acepta:
+
+```json
+{
+  "nombre": "Tecnico Prueba",
+  "correo": "tecnico.prueba@example.com",
+  "password": "Secreta123",
+  "rol": "USUARIO",
+  "areaId": 1,
+  "activo": true
+}
+```
+
+La contraseña se guarda como `scrypt$<salt>$<derivado>` y **nunca** se devuelve.
+**201:**
+
+```json
+{
+  "data": {
+    "id": 9,
+    "nombre": "Tecnico Prueba",
+    "correo": "tecnico.prueba@example.com",
+    "rol": "USUARIO",
+    "areaId": 1,
+    "area": { "id": 1, "nombre": "TI" },
+    "activo": true,
+    "creadoEn": "2026-11-30T17:23:13.208Z"
+  }
+}
+```
+
+**GET** acepta `activo`, `areaId`, `rol`, `busqueda`, `page` y `limit`. Errores:
+`400 VALIDACION_FALLIDA`, `400 AREA_INEXISTENTE`, `409 REGISTRO_DUPLICADO` (correo
+repetido).
+
+### `GET /api/areas` · `POST /api/areas`
+
+**POST** acepta `{ "nombre": "Soporte Nivel 2", "descripcion": "Mesa especializada", "activo": true }`
+y responde `201` con `{ data: { id, nombre, descripcion, activo } }`. **GET** acepta
+`activo`, `busqueda`, `page` y `limit`.
+
+### `GET /api/internal/articulos-elegibles`
+
+Endpoint para el Flujo 1 de n8n. Exige `x-internal-token: $INTERNAL_API_TOKEN` (o
+`Authorization: Bearer ...`) y devuelve **solo** artículos con `activo = true AND
+verificado = true`, incluido su `contenidoHash` para evitar reindexaciones
+innecesarias.
+
+```json
+{
+  "data": [
+    {
+      "id": 1,
+      "titulo": "Falla intermitente de DNS corporativo",
+      "problema": "...",
+      "sintomas": "...",
+      "causa": "...",
+      "solucion": "...",
+      "contenidoHash": "b765bc89...",
+      "fechaActualizacion": "2026-08-01T06:00:00.000Z",
+      "indexadoEn": null
+    }
+  ]
+}
+```
+
+Sin token o con token inválido: `401 TOKEN_INTERNO_INVALIDO`.
+
+---
+
+## 9. Ejemplos rápidos con cURL
 
 ```bash
 # Salud
@@ -618,4 +718,13 @@ curl -X POST http://localhost:3000/api/respuestas/1/calificaciones \
 
 # Dashboard completo
 curl "http://localhost:3000/api/analitica/dashboard?fechaInicio=2026-10-01&fechaFin=2026-11-28"
+
+# Catálogos
+curl "http://localhost:3000/api/categorias?page=1&limit=20"
+curl "http://localhost:3000/api/usuarios?activo=true&rol=ADMINISTRADOR"
+curl "http://localhost:3000/api/areas?activo=true"
+
+# Artículos elegibles para n8n (token interno)
+curl -H "x-internal-token: cambiar-token-interno" \
+  http://localhost:3000/api/internal/articulos-elegibles
 ```

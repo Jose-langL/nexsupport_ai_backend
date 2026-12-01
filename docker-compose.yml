@@ -1,0 +1,40 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: next-support-db
+    environment:
+      POSTGRES_DB: next_support
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - next_support_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d next_support"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: .
+    container_name: next-support-backend
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      CORS_ORIGIN: http://localhost:5173
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/next_support
+      N8N_WEBHOOK_RAG_URL: http://n8n:5678/webhook/rag-asistente
+      N8N_WEBHOOK_INDEX_URL: http://n8n:5678/webhook/indexar-articulos
+      N8N_TIMEOUT_MS: 30000
+      RAG_SIMILARITY_THRESHOLD: 0.68
+      RAG_TOP_K: 5
+      INTERNAL_API_TOKEN: cambiar-token-interno
+    ports:
+      - "3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  next_support_data:

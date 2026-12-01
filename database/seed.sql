@@ -17,14 +17,14 @@ INSERT INTO areas (id, nombre) VALUES
 
 -- USUARIOS
 INSERT INTO usuarios (id, nombre, correo, password_hash, rol, area_id, activo, creado_en) VALUES
-    (1, 'Ana Morales',     'ana.morales@example.com',     '$2a$10$MARCADOR_NO_USAR_EN_PRODUCCION_0000000000000000000000', 'ADMINISTRADOR', 1, TRUE, '2026-08-01'),
-    (2, 'Luis Pérez',      'luis.perez@example.com',      '$2a$10$MARCADOR_NO_USAR_EN_PRODUCCION_0000000000000000000000', 'ADMINISTRADOR', 1, TRUE, '2026-08-01'),
-    (3, 'María Gómez',     'maria.gomez@example.com',     '$2a$10$MARCADOR_NO_USAR_EN_PRODUCCION_0000000000000000000000', 'USUARIO', 2, TRUE, '2026-08-01'),
-    (4, 'Carlos Ruiz',     'carlos.ruiz@example.com',     '$2a$10$MARCADOR_NO_USAR_EN_PRODUCCION_0000000000000000000000', 'USUARIO', 3, TRUE, '2026-08-01'),
-    (5, 'Sofía Castillo',  'sofia.castillo@example.com',  '$2a$10$MARCADOR_NO_USAR_EN_PRODUCCION_0000000000000000000000', 'USUARIO', 4, TRUE, '2026-08-01'),
-    (6, 'Jorge Méndez',    'jorge.mendez@example.com',    '$2a$10$MARCADOR_NO_USAR_EN_PRODUCCION_0000000000000000000000', 'USUARIO', 5, TRUE, '2026-08-01'),
-    (7, 'Lucía Herrera',   'lucia.herrera@example.com',   '$2a$10$MARCADOR_NO_USAR_EN_PRODUCCION_0000000000000000000000', 'USUARIO', 6, TRUE, '2026-08-01'),
-    (8, 'Diego Ortiz',     'diego.ortiz@example.com',     '$2a$10$MARCADOR_NO_USAR_EN_PRODUCCION_0000000000000000000000', 'USUARIO', 3, TRUE, '2026-08-01');
+    (1, 'Ana Morales',     'ana.morales@example.com',     '$2b$10$XFXtcp4KY5/UNnpAMLkEtOf6yoY21P3hvvj.Pe1naXllB.JUf7T1a', 'ADMINISTRADOR', 1, TRUE, '2026-08-01'),
+    (2, 'Luis Pérez',      'luis.perez@example.com',      '$2b$10$XFXtcp4KY5/UNnpAMLkEtOf6yoY21P3hvvj.Pe1naXllB.JUf7T1a', 'ADMINISTRADOR', 1, TRUE, '2026-08-01'),
+    (3, 'María Gómez',     'maria.gomez@example.com',     '$2b$10$XFXtcp4KY5/UNnpAMLkEtOf6yoY21P3hvvj.Pe1naXllB.JUf7T1a', 'USUARIO', 2, TRUE, '2026-08-01'),
+    (4, 'Carlos Ruiz',     'carlos.ruiz@example.com',     '$2b$10$XFXtcp4KY5/UNnpAMLkEtOf6yoY21P3hvvj.Pe1naXllB.JUf7T1a', 'USUARIO', 3, TRUE, '2026-08-01'),
+    (5, 'Sofía Castillo',  'sofia.castillo@example.com',  '$2b$10$XFXtcp4KY5/UNnpAMLkEtOf6yoY21P3hvvj.Pe1naXllB.JUf7T1a', 'USUARIO', 4, TRUE, '2026-08-01'),
+    (6, 'Jorge Méndez',    'jorge.mendez@example.com',    '$2b$10$XFXtcp4KY5/UNnpAMLkEtOf6yoY21P3hvvj.Pe1naXllB.JUf7T1a', 'USUARIO', 5, TRUE, '2026-08-01'),
+    (7, 'Lucía Herrera',   'lucia.herrera@example.com',   '$2b$10$XFXtcp4KY5/UNnpAMLkEtOf6yoY21P3hvvj.Pe1naXllB.JUf7T1a', 'USUARIO', 6, TRUE, '2026-08-01'),
+    (8, 'Diego Ortiz',     'diego.ortiz@example.com',     '$2b$10$XFXtcp4KY5/UNnpAMLkEtOf6yoY21P3hvvj.Pe1naXllB.JUf7T1a', 'USUARIO', 3, TRUE, '2026-08-01');
 
 -- INCIDENTES
 INSERT INTO incidentes (id, titulo, descripcion, categoria_id, prioridad, estado, fecha_creacion, fecha_resolucion, usuario_id) VALUES

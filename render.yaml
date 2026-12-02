@@ -8,17 +8,17 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: TRUST_PROXY_HOPS
+        value: "1"
       - key: DATABASE_URL
         sync: false
       - key: CORS_ORIGIN
         sync: false
-      - key: N8N_WEBHOOK_RAG_URL
-        sync: false
-      - key: N8N_WEBHOOK_INDEX_URL
-        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: INTERNAL_API_TOKEN
+        generateValue: true
+      - key: N8N_WEBHOOK_AUTH_TOKEN
         generateValue: true
       - key: JWT_EXPIRES_IN
         value: 8h

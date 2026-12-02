@@ -1,12 +1,14 @@
+import { randomBytes } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { sql } from '../config/db.js';
 import { env } from '../config/env.js';
 import { AppError } from '../errors/AppError.js';
 import { mapUsuario } from '../utils/mappers.js';
-import { verifyPassword } from '../utils/hash.js';
+import { hashPassword, verifyPassword } from '../utils/hash.js';
 
 const EMISOR = 'next-support';
 const AUDIENCIA = 'next-support-api';
+const passwordHashDummy = hashPassword(randomBytes(32).toString('hex'));
 
 export async function obtenerUsuarioActivo(id) {
   const [fila] = await sql`
@@ -36,16 +38,10 @@ export async function iniciarSesion({ correo, password }) {
       'El correo o la contrasena no son correctos.',
     );
 
-  if (!fila) throw credencialesInvalidas();
-
-  const coincide = await verifyPassword(password, fila.password_hash);
-  if (!coincide) throw credencialesInvalidas();
-
-  if (!fila.activo || !fila.area_activa) {
-    throw AppError.unauthorized(
-      'USUARIO_INACTIVO',
-      'La cuenta o su area no estan activas.',
-    );
+  const hash = fila?.password_hash ?? (await passwordHashDummy);
+  const coincide = await verifyPassword(password, hash);
+  if (!fila || !coincide || !fila.activo || !fila.area_activa) {
+    throw credencialesInvalidas();
   }
 
   const usuario = mapUsuario(fila);

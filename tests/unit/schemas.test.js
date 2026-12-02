@@ -14,6 +14,8 @@ import {
   reindexarArticulosSchema,
 } from '../../src/schemas/articulo.schema.js';
 import { calificarRespuestaSchema } from '../../src/schemas/asistente.schema.js';
+import { loginSchema } from '../../src/schemas/auth.schema.js';
+import { crearUsuarioSchema } from '../../src/schemas/usuario.schema.js';
 
 const incidenteValido = {
   titulo: 'Sin acceso a la red corporativa',
@@ -178,6 +180,29 @@ describe('validacion de articulos', () => {
     });
     expect(resultado.isEmpty()).toBe(true);
     expect(matchedData(req, { locations: ['query'] }).soloElegibles).toBe(true);
+  });
+});
+
+describe('validacion de contrasenas bcrypt', () => {
+  it('rechaza contrasenas de login que exceden 72 bytes UTF-8', async () => {
+    const { resultado } = await ejecutar(loginSchema, {
+      body: { correo: 'user@example.com', password: 'á'.repeat(37) },
+    });
+    expect(resultado.isEmpty()).toBe(false);
+    expect(mensajes(resultado).join(' ')).toContain('72 bytes');
+  });
+
+  it('rechaza contrasenas de alta de usuario que exceden 72 bytes UTF-8', async () => {
+    const { resultado } = await ejecutar(crearUsuarioSchema, {
+      body: {
+        nombre: 'Usuario Prueba',
+        correo: 'user@example.com',
+        password: 'á'.repeat(37),
+        areaId: 1,
+      },
+    });
+    expect(resultado.isEmpty()).toBe(false);
+    expect(mensajes(resultado).join(' ')).toContain('72 bytes');
   });
 });
 

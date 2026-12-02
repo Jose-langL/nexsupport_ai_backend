@@ -6,7 +6,8 @@
         "httpMethod": "POST",
         "path": "rag-asistente",
         "responseMode": "responseNode",
-        "options": {}
+        "options": {},
+        "authentication": "headerAuth"
       },
       "id": "259ec667-0713-4af1-8181-784521fb5e12",
       "name": "RAG Webhook",

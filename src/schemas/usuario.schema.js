@@ -26,7 +26,10 @@ export const crearUsuarioSchema = [
     .isString()
     .withMessage('La contrasena es obligatoria.')
     .isLength({ min: 8, max: 128 })
-    .withMessage('La contrasena debe tener entre 8 y 128 caracteres.'),
+    .withMessage('La contrasena debe tener entre 8 y 128 caracteres.')
+    .bail()
+    .custom((valor) => Buffer.byteLength(valor, 'utf8') <= 72)
+    .withMessage('La contrasena no puede superar 72 bytes UTF-8.'),
   body('rol')
     .default('USUARIO')
     .isIn(ROLES_USUARIO)

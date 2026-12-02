@@ -8,7 +8,12 @@ async function postJson(url, payload) {
   try {
     const response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(env.N8N_WEBHOOK_AUTH_TOKEN
+          ? { 'x-n8n-webhook-token': env.N8N_WEBHOOK_AUTH_TOKEN }
+          : {}),
+      },
       body: JSON.stringify(payload),
       signal: controller.signal,
     });

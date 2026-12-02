@@ -16,7 +16,11 @@ function nivelDe(statusCode) {
 export function requestLogger(req, res, next) {
   if (env.NODE_ENV === 'test') return next();
 
-  const requestId = req.get('x-request-id') || randomUUID();
+  const recibido = req.get('x-request-id');
+  const requestId =
+    recibido && /^[A-Za-z0-9._:-]{1,128}$/.test(recibido)
+      ? recibido
+      : randomUUID();
   res.locals.requestId = requestId;
   res.setHeader('x-request-id', requestId);
 

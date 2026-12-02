@@ -62,7 +62,12 @@ export async function crearIncidente(datos) {
   }
 
   const [usuario] = await sql`
-    SELECT id FROM usuarios WHERE id = ${datos.usuarioId}
+    SELECT u.id
+    FROM usuarios u
+    JOIN areas a ON a.id = u.area_id
+    WHERE u.id = ${datos.usuarioId}
+      AND u.activo = TRUE
+      AND a.activo = TRUE
   `;
   if (!usuario) {
     throw AppError.badRequest(
@@ -143,11 +148,7 @@ export async function obtenerIncidente(id) {
     );
   }
 
-  const asistencias = await obtenerAsistenciasIncidente(id);
-  const consultas = asistencias.map(({ consultaId, ...resto }) => ({
-    id: consultaId,
-    ...resto,
-  }));
+  const consultas = await obtenerAsistenciasIncidente(id);
 
   return { ...mapIncidente(fila), consultas };
 }

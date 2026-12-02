@@ -45,8 +45,8 @@ function leerOpcion(nombre, opciones, defecto) {
   return valor;
 }
 
-function leerUrl(nombre) {
-  const valor = leerTexto(nombre, undefined, { requerido: true });
+function leerUrl(nombre, { requerido = false } = {}) {
+  const valor = leerTexto(nombre, undefined, { requerido });
   if (!valor) return '';
   try {
     const url = new URL(valor);
@@ -76,9 +76,17 @@ function leerExpiracion(nombre, defecto) {
   return valor;
 }
 
+const n8nRagUrl = leerUrl('N8N_WEBHOOK_RAG_URL');
+const n8nIndexUrl = leerUrl('N8N_WEBHOOK_INDEX_URL');
+const n8nWebhookAuthToken =
+  n8nRagUrl || n8nIndexUrl
+    ? leerSecreto('N8N_WEBHOOK_AUTH_TOKEN', 32)
+    : leerTexto('N8N_WEBHOOK_AUTH_TOKEN', '');
+
 const env = {
   NODE_ENV: leerOpcion('NODE_ENV', ['development', 'test', 'production'], 'development'),
   PORT: leerEntero('PORT', 3000, 1, 65535),
+  TRUST_PROXY_HOPS: leerEntero('TRUST_PROXY_HOPS', 0, 0, 5),
   LOG_LEVEL: leerOpcion(
     'LOG_LEVEL',
     ['error', 'warn', 'info', 'http', 'debug'],
@@ -86,8 +94,9 @@ const env = {
   ),
   CORS_ORIGIN: leerTexto('CORS_ORIGIN', 'http://localhost:5173'),
   DATABASE_URL: leerTexto('DATABASE_URL', undefined, { requerido: true }),
-  N8N_WEBHOOK_RAG_URL: leerUrl('N8N_WEBHOOK_RAG_URL'),
-  N8N_WEBHOOK_INDEX_URL: leerUrl('N8N_WEBHOOK_INDEX_URL'),
+  N8N_WEBHOOK_RAG_URL: n8nRagUrl,
+  N8N_WEBHOOK_INDEX_URL: n8nIndexUrl,
+  N8N_WEBHOOK_AUTH_TOKEN: n8nWebhookAuthToken,
   N8N_TIMEOUT_MS: leerEntero('N8N_TIMEOUT_MS', 30000, 1000, 120000),
   RAG_SIMILARITY_THRESHOLD: leerDecimal('RAG_SIMILARITY_THRESHOLD', 0.68, 0, 1),
   RAG_TOP_K: leerEntero('RAG_TOP_K', 5, 3, 5),
@@ -108,5 +117,5 @@ if (errores.length > 0) {
 export { env };
 
 export const corsOrigins = env.CORS_ORIGIN.split(',')
-  .map((origen) => origen.trim())
+  .map((origen) => origen.trim().replace(/\/+$/, ''))
   .filter(Boolean);

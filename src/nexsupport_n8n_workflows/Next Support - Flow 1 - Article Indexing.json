@@ -6,7 +6,8 @@
         "httpMethod": "POST",
         "path": "indexar-articulos",
         "responseMode": "responseNode",
-        "options": {}
+        "options": {},
+        "authentication": "headerAuth"
       },
       "id": "2eefefba-21b1-4d95-91d3-879f01ba4db8",
       "name": "Index Webhook",

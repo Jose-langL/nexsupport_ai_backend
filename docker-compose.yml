@@ -5,10 +5,12 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-0}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in the backend .env}
-      N8N_WEBHOOK_RAG_URL: ${N8N_WEBHOOK_RAG_URL:-http://n8n:5678/webhook/rag-asistente}
-      N8N_WEBHOOK_INDEX_URL: ${N8N_WEBHOOK_INDEX_URL:-http://n8n:5678/webhook/indexar-articulos}
+      N8N_WEBHOOK_RAG_URL: ${N8N_WEBHOOK_RAG_URL:-}
+      N8N_WEBHOOK_INDEX_URL: ${N8N_WEBHOOK_INDEX_URL:-}
+      N8N_WEBHOOK_AUTH_TOKEN: ${N8N_WEBHOOK_AUTH_TOKEN:-}
       N8N_TIMEOUT_MS: ${N8N_TIMEOUT_MS:-30000}
       RAG_SIMILARITY_THRESHOLD: ${RAG_SIMILARITY_THRESHOLD:-0.68}
       RAG_TOP_K: ${RAG_TOP_K:-5}

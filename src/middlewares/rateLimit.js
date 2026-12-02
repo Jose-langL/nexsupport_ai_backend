@@ -22,3 +22,20 @@ export const limitadorApi = rateLimit({
     );
   },
 });
+
+export const limitadorLogin = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: () => env.NODE_ENV === 'test',
+  handler: (_req, _res, next) => {
+    next(
+      new AppError(
+        429,
+        'DEMASIADOS_INTENTOS_LOGIN',
+        'Se supero el limite de intentos de inicio de sesion. Intenta de nuevo mas tarde.',
+      ),
+    );
+  },
+});

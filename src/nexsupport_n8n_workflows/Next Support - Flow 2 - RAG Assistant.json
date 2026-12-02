@@ -1,0 +1,434 @@
+{
+  "name": "Next Support - Flow 2 - RAG Assistant",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag-asistente",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "259ec667-0713-4af1-8181-784521fb5e12",
+      "name": "RAG Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -512,
+        128
+      ],
+      "webhookId": "1f6f0185-6c49-43ff-8c05-e3abafff068f"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const body = $json.body ?? $json;\n\nconst descripcion = String(body.descripcion ?? '').trim();\n\nconst topKNumber = Number(body.topK);\nconst umbralNumber = Number(body.umbral);\n\nconst topK = Number.isFinite(topKNumber)\n  ? Math.min(5, Math.max(3, Math.trunc(topKNumber)))\n  : 5;\n\nconst umbral = Number.isFinite(umbralNumber)\n  ? Math.min(1, Math.max(0, umbralNumber))\n  : 0.68;\n\nreturn {\n  json: {\n    consultaId: Number(body.consultaId) || null,\n    incidenteId: Number(body.incidenteId) || null,\n    descripcion,\n    topK,\n    umbral,\n    _inputError: !descripcion,\n  },\n};"
+      },
+      "id": "7439fd1f-aa0a-4253-93dd-d93ddbd33011",
+      "name": "Normalize RAG Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -288,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "description-is-empty-condition",
+              "leftValue": "={{$json._inputError}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals",
+                "singleValue": false
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "22f6175f-b9b2-4f42-8d75-63a4cfccfd69",
+      "name": "Description Is Empty",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -64,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return {\n  json: {\n    estado: 'ERROR',\n    mensaje: 'descripcion es obligatoria',\n    solucionSugerida: null,\n    pasos: [],\n    fuentes: [],\n  },\n};"
+      },
+      "id": "9697861f-3672-4a1d-8f31-ef30c14b1822",
+      "name": "Build Invalid Request Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        176,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{$json}}",
+        "options": {}
+      },
+      "id": "291619d2-ee40-46a1-bc82-7fc885a56476",
+      "name": "Respond Invalid Request",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        416,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "load",
+        "qdrantCollection": {
+          "__rl": true,
+          "value": "articulos",
+          "mode": "id"
+        },
+        "prompt": "={{$('Normalize RAG Request').first().json.descripcion}}",
+        "topK": 20,
+        "options": {
+          "contentPayloadKey": "content",
+          "metadataPayloadKey": "metadata"
+        }
+      },
+      "id": "65bee18e-e8d9-499b-9853-e1b7b6f8381e",
+      "name": "Qdrant Vector Search",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.3,
+      "position": [
+        176,
+        288
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {},
+      "id": "fde7bdaa-8a32-4479-a7c1-a488549e5a62",
+      "name": "Gemini Query Embeddings",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        176,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Consulta normalizada del paso anterior\nconst request = $('Normalize RAG Request').first().json;\n\n// Filas válidas: deben tener documento y un score numérico\nconst rows = $input.all()\n  .map(item => item.json)\n  .filter(row => row.document && Number.isFinite(Number(row.score)));\n\n// Conserva un único resultado por artículo (el de mayor score) que supere el umbral\nconst bestByArticle = new Map();\n\nfor (const row of rows) {\n  const metadata = row.document.metadata ?? {};\n  const articuloId = Number(metadata.articuloId);\n  const score = Number(row.score);\n\n  const isValidId = Number.isInteger(articuloId) && articuloId > 0;\n  if (!isValidId || score < request.umbral) continue;\n\n  const current = bestByArticle.get(articuloId);\n  if (!current || score > current.score) {\n    bestByArticle.set(articuloId, {\n      id: articuloId,\n      score,\n      content: row.document.pageContent,\n      metadata,\n    });\n  }\n}\n\n// Ordena por relevancia y limita al topK solicitado\nconst ranked = [...bestByArticle.values()]\n  .sort((a, b) => b.score - a.score)\n  .slice(0, request.topK);\n\nconst round4 = n => Math.round(n * 10000) / 10000;\n\nconst fuentes = ranked.map(doc => ({\n  articuloId: doc.id,\n  similitud: round4(doc.score),\n}));\n\nconst context = ranked.map(doc => ({\n  articuloId: doc.id,\n  titulo: doc.metadata.titulo ?? '',\n  contenido: doc.content,\n}));\n\nconst instrucciones =\n  'Responde en español como asistente de soporte tecnico. ' +\n  'Usa solo los documentos recuperados como evidencia. ' +\n  'Si no contienen una solucion suficiente, indicalo con claridad. ' +\n  'No inventes procedimientos. ' +\n  'Devuelve exclusivamente un JSON valido con las claves solucionSugerida (string) y pasos (array de strings).';\n\nconst prompt = [\n  instrucciones,\n  `Consulta: ${request.descripcion}`,\n  `Documentos recuperados:\\n${JSON.stringify(context)}`,\n].join('\\n\\n');\n\nreturn [{\n  json: {\n    fuentes,\n    prompt,\n    hasSources: ranked.length > 0,\n  },\n}];"
+      },
+      "id": "c65e66af-fa60-4345-998a-64d4045dd862",
+      "name": "Prepare RAG Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        432,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "has-retrieved-sources-condition",
+              "leftValue": "={{$json.hasSources}}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals",
+                "singleValue": false
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b790d582-31c6-4e27-b5ee-21ca0602296d",
+      "name": "Has Retrieved Sources",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return {\n  json: {\n    estado: 'SIN_RESULTADOS',\n    solucionSugerida: null,\n    pasos: [],\n    fuentes: [],\n  },\n};"
+      },
+      "id": "10c2f130-29ba-43cc-98f8-6b28d670db9d",
+      "name": "Build No Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{$json}}",
+        "options": {}
+      },
+      "id": "43c48563-d002-473b-80e2-ee05c6bb93c5",
+      "name": "Respond No Results",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1136,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{$json.prompt}}",
+        "messages": {
+          "messageValues": []
+        },
+        "batching": {}
+      },
+      "id": "4a1ab972-6784-4b69-8460-cc889cae69c9",
+      "name": "Basic LLM Chain",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        896,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "options": {
+          "maxOutputTokens": 800
+        }
+      },
+      "id": "45a5e623-94dc-4303-ac30-dc61977827d5",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const raw = $json.text ?? $json.response ?? $json.output ?? $json.answer ?? '';\nlet parsed;\n\ntry {\n  parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;\n} catch {\n  const s = String(raw);\n  const m = s.match(/\\{[\\s\\S]*\\}/);\n\n  if (m) {\n    try {\n      parsed = JSON.parse(m[0]);\n    } catch {\n      parsed = null;\n    }\n  }\n}\n\nconst fuentes = $('Prepare RAG Context').first().json.fuentes;\n\nconst solucion = String(\n  parsed?.solucionSugerida ?? parsed?.respuesta ?? parsed?.text ?? ''\n).trim();\n\nconst pasos = Array.isArray(parsed?.pasos)\n  ? parsed.pasos.map(x => String(x).trim()).filter(Boolean)\n  : [];\n\nif (!solucion) {\n  return {\n    json: {\n      estado: 'ERROR',\n      mensaje: 'Gemini devolvio una respuesta vacia o invalida',\n      solucionSugerida: null,\n      pasos: [],\n      fuentes,\n    },\n  };\n}\n\nreturn {\n  json: {\n    estado: 'RESPONDIDA',\n    solucionSugerida: solucion,\n    pasos,\n    fuentes,\n  },\n};"
+      },
+      "id": "7daebdda-a662-45cb-ade6-c11213276141",
+      "name": "Format RAG Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1216,
+        432
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{$json}}",
+        "options": {}
+      },
+      "id": "3b5cd5c6-3bae-4637-9752-66c6db0e44a6",
+      "name": "Respond RAG",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1488,
+        432
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "RAG Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize RAG Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize RAG Request": {
+      "main": [
+        [
+          {
+            "node": "Description Is Empty",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Description Is Empty": {
+      "main": [
+        [
+          {
+            "node": "Build Invalid Request Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Qdrant Vector Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Invalid Request Result": {
+      "main": [
+        [
+          {
+            "node": "Respond Invalid Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant Vector Search": {
+      "main": [
+        [
+          {
+            "node": "Prepare RAG Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Query Embeddings": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Qdrant Vector Search",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare RAG Context": {
+      "main": [
+        [
+          {
+            "node": "Has Retrieved Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Retrieved Sources": {
+      "main": [
+        [
+          {
+            "node": "Build No Results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build No Results": {
+      "main": [
+        [
+          {
+            "node": "Respond No Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Format RAG Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format RAG Response": {
+      "main": [
+        [
+          {
+            "node": "Respond RAG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "91cb5c11-a109-4a9f-8855-b86d75dad3f9",
+  "meta": {
+    "instanceId": "439a548d7f916f9ee21123d357255532b3bc1bada35d3ded2d5a1ae2810a83a9"
+  },
+  "nodeGroups": [],
+  "id": "3ex7yCdMHD3Jrukq",
+  "tags": []
+}

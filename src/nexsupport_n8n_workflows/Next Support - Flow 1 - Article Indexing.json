@@ -1,0 +1,828 @@
+{
+  "name": "Next Support - Flow 1 - Article Indexing",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "indexar-articulos",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "2eefefba-21b1-4d95-91d3-879f01ba4db8",
+      "name": "Index Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -560,
+        464
+      ],
+      "webhookId": "867829ee-ad9d-43ad-8967-d1ae149411b1"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const incoming = $json.body ?? $json;\n\nconst parsedId = Number(incoming.articuloId);\nconst articuloId = Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;\n\nconst isNotEligible = incoming.elegible === false;\nconst action = isNotEligible && articuloId ? 'delete' : 'sync';\n\nreturn {\n  json: {\n    articuloId,\n    motivo: String(incoming.motivo ?? 'manual'),\n    elegible: incoming.elegible,\n    contenidoHash: incoming.contenidoHash ?? null,\n    action,\n  },\n};"
+      },
+      "id": "673fbf97-102d-45ee-9aae-8e058ba0f01d",
+      "name": "Normalize Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -336,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "is-article-ineligible-condition",
+              "leftValue": "={{$json.action}}",
+              "rightValue": "delete",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "singleValue": false
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "92637a2e-010b-453c-a2cf-4e52da8f4da6",
+      "name": "Is Article Ineligible",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -112,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.QDRANT_URL}}/collections/articulos/points/delete?wait=true",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "api-key",
+              "value": "={{$env.QDRANT_API_KEY || ''}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { filter: { must: [{ key: 'metadata.articuloId', match: { value: $('Normalize Request').first().json.articuloId } }] } } }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "20f3c4ff-1e93-4b1e-915a-c4c9e55e38c8",
+      "name": "Delete Ineligible Article",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        112,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const request = $('Normalize Request').first().json;\n\nreturn {\n  json: {\n    estado: 'OK',\n    accion: 'ELIMINADO',\n    articuloId: request.articuloId,\n    motivo: request.motivo,\n  },\n};"
+      },
+      "id": "43068100-f7cc-49f4-b023-f40e20fa7069",
+      "name": "Build Delete Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        352,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{$json}}",
+        "options": {}
+      },
+      "id": "81012b05-3f52-41ad-b763-ef34a9381a42",
+      "name": "Respond Delete",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        576,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{$env.NEXSUPPORT_API_BASE_URL}}/internal/articulos-elegibles",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-token",
+              "value": "={{$env.NEXSUPPORT_INTERNAL_API_TOKEN}}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "8aa34db9-7b6b-4ab8-a3be-ea05e0f7f299",
+      "name": "Get Eligible Articles",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        112,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const request = $('Normalize Request').first().json;\nconst rows = Array.isArray($json.data) ? $json.data : [];\n\nconst selected = rows.filter(article =>\n  !request.articuloId || Number(article.id) === request.articuloId\n);\n\nif (!selected.length) {\n  return [{\n    json: {\n      _noArticles: true,\n      requestedArticleId: request.articuloId,\n    },\n  }];\n}\n\nreturn selected.map(article => ({\n  json: {\n    ...article,\n    _motivo: request.motivo,\n  },\n}));"
+      },
+      "id": "3f42616d-41db-4e91-827d-ec901cc68cbe",
+      "name": "Select Eligible Articles",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        352,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "no-eligible-articles-condition",
+              "leftValue": "={{$json._noArticles === true}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals",
+                "singleValue": false
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8290f05c-56c9-43ca-8f89-279565ee5f7e",
+      "name": "No Eligible Articles",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        576,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n\nreturn [{\n  json: {\n    estado: 'OK',\n    accion: 'SIN_CAMBIOS',\n    articulosProcesados: 0,\n    articuloId: input.requestedArticleId ?? null,\n  },\n}];"
+      },
+      "id": "e7efc92d-ed6e-43bd-af79-6e0055ad139d",
+      "name": "Build Empty Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        816,
+        528
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{$json}}",
+        "options": {}
+      },
+      "id": "e3fcedc5-e876-4b00-b591-f7ae889e77e3",
+      "name": "Respond Empty",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1040,
+        528
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "5c597a24-2bc4-4f37-be07-95d90e2d9f31",
+      "name": "Process Articles One By One",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        752,
+        848
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.QDRANT_URL}}/collections/articulos/points/scroll",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "api-key",
+              "value": "={{$env.QDRANT_API_KEY || ''}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { filter: { must: [{ key: 'metadata.articuloId', match: { value: $('Process Articles One By One').item.json.id } }] }, limit: 1000, with_payload: true, with_vector: false } }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "69800bd0-d184-49bc-9eab-a466fea4f2a7",
+      "name": "Find Existing Article Chunks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1088,
+        864
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const article = $('Process Articles One By One').item.json;\nconst points = $json.result?.points ?? [];\n\nconst unchanged =\n  points.length > 0 &&\n  points.every(point => point.payload?.metadata?.contenidoHash === article.contenidoHash);\n\nreturn {\n  json: {\n    article,\n    unchanged,\n    existingChunks: points.length,\n  },\n};"
+      },
+      "id": "e99a53ee-d05b-484a-bdeb-d6d730949197",
+      "name": "Compare Content Hash",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1312,
+        864
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "content-changed-condition",
+              "leftValue": "={{$json.unchanged}}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals",
+                "singleValue": false
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "acee4f34-4e21-4dd9-9487-073458598357",
+      "name": "Content Changed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1488,
+        864
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const data = $json;\n\nreturn {\n  json: {\n    articuloId: data.article.id,\n    resultado: 'SIN_CAMBIOS',\n    chunks: data.existingChunks,\n  },\n};"
+      },
+      "id": "d553c9fe-5d58-41b3-aa38-86f0288c06c7",
+      "name": "Mark Unchanged",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        880
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.QDRANT_URL}}/collections/articulos/points/delete?wait=true",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "api-key",
+              "value": "={{$env.QDRANT_API_KEY || ''}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { filter: { must: [{ key: 'metadata.articuloId', match: { value: $('Compare Content Hash').item.json.article.id } }] } } }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "5753ea51-ef0a-4ad0-b094-519af2dae628",
+      "name": "Delete Old Article Chunks",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1696,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const article = $('Compare Content Hash').item.json.article;\n\nreturn {\n  json: article,\n};"
+      },
+      "id": "816ee177-e473-4d88-abb6-49708ae84820",
+      "name": "Restore Article After Delete",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1888,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "jsonMode": "expressionData",
+        "jsonData": "={{JSON.stringify({contenidoTexto:'Titulo: '+$json.titulo+'\\nProblema: '+$json.problema+'\\nSintomas: '+$json.sintomas+'\\nCausa: '+$json.causa+'\\nSolucion: '+$json.solucion})}}",
+        "textSplittingMode": "custom",
+        "options": {
+          "pointers": "/contenidoTexto",
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "articuloId",
+                "value": "={{$json.id}}"
+              },
+              {
+                "name": "contenidoHash",
+                "value": "={{$json.contenidoHash}}"
+              },
+              {
+                "name": "titulo",
+                "value": "={{$json.titulo}}"
+              },
+              {
+                "name": "problema",
+                "value": "={{$json.problema}}"
+              },
+              {
+                "name": "sintomas",
+                "value": "={{$json.sintomas}}"
+              },
+              {
+                "name": "causa",
+                "value": "={{$json.causa}}"
+              },
+              {
+                "name": "solucion",
+                "value": "={{$json.solucion}}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "a206a75a-2a4e-41f1-b574-20e585dd9e3e",
+      "name": "Default Data Loader",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        2288,
+        912
+      ]
+    },
+    {
+      "parameters": {
+        "chunkSize": 1200,
+        "chunkOverlap": 150,
+        "options": {}
+      },
+      "id": "59e9de97-c6ca-4d22-9d10-53b868017ffa",
+      "name": "Recursive Character Text Splitter",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        2176,
+        1184
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "a68f3c87-0d39-4ec8-8eeb-cf11f1f7dfe4",
+      "name": "Embeddings Google Gemini",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        2080,
+        928
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "qdrantCollection": {
+          "__rl": true,
+          "value": "articulos",
+          "mode": "id"
+        },
+        "options": {
+          "contentPayloadKey": "content",
+          "metadataPayloadKey": "metadata"
+        }
+      },
+      "id": "3d5845bf-9090-458c-9ada-959c984b54b1",
+      "name": "Qdrant Vector Store Insert",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.3,
+      "position": [
+        2128,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const article = $('Restore Article After Delete').item.json;\n\nreturn {\n  json: {\n    articuloId: article.id,\n    resultado: 'INDEXADO',\n    contenidoHash: article.contenidoHash,\n  },\n};"
+      },
+      "id": "cd212447-9d3c-4783-9114-0bd1b29ffcdb",
+      "name": "Mark Indexed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2784,
+        912
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const request = $('Normalize Request').first().json;\n\nconst articles = $('Select Eligible Articles')\n  .all()\n  .map(item => item.json)\n  .filter(article => !article._noArticles);\n\nreturn [{\n  json: {\n    estado: 'OK',\n    accion: 'SINCRONIZADO',\n    articulosProcesados: articles.length,\n    articuloId: request.articuloId ?? null,\n  },\n}];"
+      },
+      "id": "2e43be2a-f239-4c4a-b9e9-a0219f677ca1",
+      "name": "Build Sync Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        944,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{$json}}",
+        "options": {}
+      },
+      "id": "ba14dd31-2272-43d0-a02e-a5628c8bbd72",
+      "name": "Respond Sync",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1120,
+        720
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Index Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Request": {
+      "main": [
+        [
+          {
+            "node": "Is Article Ineligible",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Article Ineligible": {
+      "main": [
+        [
+          {
+            "node": "Delete Ineligible Article",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Eligible Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete Ineligible Article": {
+      "main": [
+        [
+          {
+            "node": "Build Delete Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Delete Result": {
+      "main": [
+        [
+          {
+            "node": "Respond Delete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Eligible Articles": {
+      "main": [
+        [
+          {
+            "node": "Select Eligible Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Eligible Articles": {
+      "main": [
+        [
+          {
+            "node": "No Eligible Articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No Eligible Articles": {
+      "main": [
+        [
+          {
+            "node": "Build Empty Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Process Articles One By One",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Empty Result": {
+      "main": [
+        [
+          {
+            "node": "Respond Empty",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Articles One By One": {
+      "main": [
+        [
+          {
+            "node": "Build Sync Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find Existing Article Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Existing Article Chunks": {
+      "main": [
+        [
+          {
+            "node": "Compare Content Hash",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare Content Hash": {
+      "main": [
+        [
+          {
+            "node": "Content Changed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Content Changed": {
+      "main": [
+        [
+          {
+            "node": "Delete Old Article Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Unchanged",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Unchanged": {
+      "main": [
+        [
+          {
+            "node": "Process Articles One By One",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete Old Article Chunks": {
+      "main": [
+        [
+          {
+            "node": "Restore Article After Delete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Article After Delete": {
+      "main": [
+        [
+          {
+            "node": "Qdrant Vector Store Insert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant Vector Store Insert": {
+      "main": [
+        [
+          {
+            "node": "Mark Indexed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Indexed": {
+      "main": [
+        [
+          {
+            "node": "Process Articles One By One",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Sync Result": {
+      "main": [
+        [
+          {
+            "node": "Respond Sync",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recursive Character Text Splitter": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Default Data Loader",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Default Data Loader": {
+      "ai_document": [
+        [
+          {
+            "node": "Qdrant Vector Store Insert",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Google Gemini": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Qdrant Vector Store Insert",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "07e03528-b33e-49d3-be5f-bc318fb2dfa6",
+  "meta": {
+    "instanceId": "439a548d7f916f9ee21123d357255532b3bc1bada35d3ded2d5a1ae2810a83a9"
+  },
+  "nodeGroups": [],
+  "id": "Yd2tOI9Gt7lpwmCO",
+  "tags": []
+}

@@ -30,6 +30,11 @@ export function createApp() {
   app.use(requestLogger);
   app.use(express.json({ limit: '1mb' }));
 
+  // La raiz no es parte de la API: lleva a la documentacion en vez de un 404.
+  app.get('/', (_req, res) => {
+    res.redirect(302, '/api/docs');
+  });
+
   app.get('/api/openapi.json', (_req, res) => {
     res.json(openApiSpec);
   });

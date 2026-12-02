@@ -14,6 +14,12 @@ describe('app HTTP', () => {
     });
   });
 
+  it('redirige la raiz a la documentacion de la API', async () => {
+    const respuesta = await request(app).get('/');
+    expect(respuesta.status).toBe(302);
+    expect(respuesta.headers.location).toBe('/api/docs');
+  });
+
   it('expone la especificacion OpenAPI', async () => {
     const respuesta = await request(app).get('/api/openapi.json');
     expect(respuesta.status).toBe(200);

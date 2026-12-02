@@ -56,5 +56,5 @@ export const cambiarEstado = asyncHandler(async (req, res) => {
 
 export const reindexar = asyncHandler(async (req, res) => {
   const data = await reindexarArticulos(req.validated.body);
-  res.status(202).json({ data });
+  res.json({ data });
 });

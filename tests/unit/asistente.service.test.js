@@ -92,6 +92,20 @@ describe('servicio del asistente RAG', () => {
     ).toBe(false);
   });
 
+  it('rechaza una respuesta vacia de n8n como formato invalido', async () => {
+    n8n.consultarRag.mockResolvedValue({});
+
+    await expect(
+      consultarAsistente({
+        incidenteId: 1,
+        descripcion: 'La VPN no resuelve nombres internos',
+      }),
+    ).rejects.toMatchObject({
+      code: 'N8N_RESPUESTA_INVALIDA',
+      statusCode: 502,
+    });
+  });
+
   it('marca ERROR y responde 502 cuando n8n no esta disponible', async () => {
     n8n.consultarRag.mockRejectedValue({
       name: 'N8nError',

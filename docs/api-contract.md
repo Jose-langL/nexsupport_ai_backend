@@ -19,7 +19,7 @@ Especificación cruda: `http://localhost:3000/api/openapi.json`
 | Listas | `{ "data": [...], "paginacion": { page, limit, total, totalPaginas } }` |
 | Error | `{ "error": { "code", "message", "details"? } }` |
 | Paginación | `page >= 1`, `limit` entre 1 y 100, defaults `1` y `20` |
-| Autenticación | No implementada en el MVP (ADR-06). El endpoint `/api/internal/*` exige la cabecera `x-internal-token` para n8n |
+| Autenticación | JWT Bearer para rutas protegidas; login en `/api/auth/login`. `/api/internal/*` exige `x-internal-token` para n8n |
 
 ### Códigos de error estables
 
@@ -41,6 +41,7 @@ Especificación cruda: `http://localhost:3000/api/openapi.json`
 | 409 | `REFERENCIA_INVALIDA` | Violación de una clave foránea de PostgreSQL |
 | 413 | `CUERPO_DEMASIADO_GRANDE` | El body supera el límite de 1 MB |
 | 429 | `DEMASIADAS_PETICIONES` | Se superan 120 peticiones por minuto desde la misma IP |
+| 429 | `DEMASIADOS_INTENTOS_LOGIN` | Se superan 10 intentos de login por minuto desde la misma IP |
 | 502 | `N8N_RESPUESTA_INVALIDA` | n8n devuelve una respuesta con formato inválido |
 | 502 | `ASISTENTE_NO_DISPONIBLE` | n8n/Gemini caído, error de red o HTTP de error (Prueba #8) |
 | 502 | `ASISTENTE_ERROR` | n8n devuelve `estado: "ERROR"` |
@@ -87,9 +88,33 @@ Verifica API y PostgreSQL.
 
 > `details` solo se incluye fuera de producción para no exponer mensajes internos de PostgreSQL.
 
+## 3. Autenticación
+
+### `POST /api/auth/login`
+
+**Request**
+
+```json
+{ "correo": "ana.morales@example.com", "password": "<password>" }
+```
+
+**200** devuelve `{ "data": { "token", "tokenType": "Bearer", "expiraEn", "usuario" } }`.
+Credenciales no válidas, incluidas las de cuentas inactivas, devuelven
+`401 CREDENCIALES_INVALIDAS`.
+
+### `GET /api/auth/me`
+
+Requiere `Authorization: Bearer <JWT>` y devuelve el usuario autenticado en
+`data`. Todas las demás rutas `/api/*` requieren Bearer, salvo salud,
+documentación y login. `/api/internal/*` usa además `x-internal-token`.
+
+```http
+Authorization: Bearer <JWT>
+```
+
 ---
 
-## 3. Incidentes (RF01)
+## 4. Incidentes (RF01)
 
 ### `POST /api/incidentes`
 
@@ -181,12 +206,12 @@ Devuelve el incidente con sus consultas IA, respuestas, fuentes y calificaciones
     "titulo": "Error al abrir el ERP",
     "consultas": [
       {
-        "id": 1,
+        "consultaId": 1,
         "pregunta": "La VPN conecta pero no resuelve nombres internos.",
         "fecha": "2026-11-20T09:00:00.000Z",
         "estado": "RESPONDIDA",
         "respuesta": {
-          "id": 1,
+          "respuestaId": 1,
           "texto": "Verifica el servicio DNS...",
           "fuentes": [
             { "articuloId": 1, "titulo": "Falla intermitente de DNS corporativo", "similitud": 0.91 }
@@ -219,7 +244,7 @@ Devuelve el incidente con sus consultas IA, respuestas, fuentes y calificaciones
 
 ---
 
-## 4. Base de conocimiento (RF02 / RF03)
+## 5. Base de conocimiento (RF02 / RF03)
 
 ### `POST /api/articulos`
 
@@ -359,13 +384,13 @@ Dispara el Flujo 1 de n8n.
 
 Ambos campos son opcionales: `articuloId` limita la reindexación a un artículo y `motivo` es texto de 1 a 120 caracteres. Cualquier campo desconocido devuelve `400 VALIDACION_FALLIDA`.
 
-**202**
+**200**
 
 ```json
 {
   "data": {
-    "estado": "SOLICITADA",
-    "resultado": { "indexados": 12, "omitidos": 0, "fallidos": 0 }
+    "estado": "COMPLETADA",
+    "resultado": { "estado": "OK", "accion": "SINCRONIZADO", "articulosProcesados": 12 }
   }
 }
 ```
@@ -374,7 +399,7 @@ Ambos campos son opcionales: `articuloId` limita la reindexación a un artículo
 
 ---
 
-## 5. Asistente RAG (RF04 / RF05)
+## 6. Asistente RAG (RF04 / RF05)
 
 ### `POST /api/asistente/consultar`
 
@@ -475,13 +500,13 @@ incidente. Si se envía, debe existir (`400 USUARIO_INEXISTENTE`).
 
 ---
 
-## 6. Evaluación (RF08 / Prueba #10)
+## 7. Evaluación (RF08 / Prueba #10)
 
 ### `POST /api/respuestas/:id/calificaciones`
 
-El MVP no implementa autenticación (ADR-06) y `calificaciones.usuario_id` es `NOT NULL`.
-El servicio usa `usuarioId` del body si se envía (validando que exista) o, por defecto,
-el usuario dueño de la consulta asociada a la respuesta. La restricción
+`calificaciones.usuario_id` identifica al usuario autenticado y es `NOT NULL`.
+El controlador deriva `usuarioId` del JWT; un usuario regular no puede calificar
+en nombre de otra persona. Un administrador puede especificar otro usuario. La restricción
 `UNIQUE (usuario_id, respuesta_id)` permite una sola fila por usuario y respuesta: si
 el mismo usuario vuelve a calificar, el servicio actualiza `puntuacion`, `comentario`
 y `fecha` (UPSERT) y responde igualmente `201`.
@@ -516,7 +541,7 @@ y `fecha` (UPSERT) y responde igualmente `201`.
 
 ---
 
-## 7. Analítica (RF06 / RF07)
+## 8. Analítica (RF06 / RF07)
 
 Todos los endpoints aceptan los mismos filtros opcionales:
 
@@ -607,7 +632,7 @@ Devuelve en una sola respuesta `{ resumen, porCategoria, tendenciaSemanal, efect
 
 ---
 
-## 8. Catálogos e integración interna
+## 9. Catálogos e integración interna
 
 Estos endpoints cierran las brechas de catálogos detectadas en [02-brechas.md](02-brechas.md):
 el frontend necesita listar categorías, usuarios y áreas sin depender de SQL directo.
@@ -681,7 +706,7 @@ innecesarias.
       "causa": "...",
       "solucion": "...",
       "contenidoHash": "b765bc89...",
-      "fechaActualizacion": "2026-08-01T06:00:00.000Z",
+      "fechaActualizacion": "2026-08-01T00:00:00.000Z",
       "indexadoEn": null
     }
   ]
@@ -692,7 +717,7 @@ Sin token o con token inválido: `401 TOKEN_INTERNO_INVALIDO`.
 
 ---
 
-## 9. Ejemplos rápidos con cURL
+## 10. Ejemplos rápidos con cURL
 
 ```bash
 # Salud
@@ -725,6 +750,6 @@ curl "http://localhost:3000/api/usuarios?activo=true&rol=ADMINISTRADOR"
 curl "http://localhost:3000/api/areas?activo=true"
 
 # Artículos elegibles para n8n (token interno)
-curl -H "x-internal-token: cambiar-token-interno" \
+curl -H "x-internal-token: $INTERNAL_API_TOKEN" \
   http://localhost:3000/api/internal/articulos-elegibles
 ```

@@ -19,6 +19,11 @@ describe('app HTTP', () => {
     expect(respuesta.status).toBe(200);
     expect(respuesta.body.openapi).toBe('3.0.3');
     expect(respuesta.body.paths['/incidentes']).toBeDefined();
+    expect(respuesta.body.paths['/auth/login'].post.security).toEqual([]);
+    expect(respuesta.body.security).toEqual([{ bearerAuth: [] }]);
+    expect(respuesta.body.components.securitySchemes.bearerAuth).toBeDefined();
+    expect(respuesta.body.paths['/articulos/reindexar'].post.responses[200])
+      .toBeDefined();
   });
 
   it('aplica cabeceras de seguridad y oculta x-powered-by', async () => {

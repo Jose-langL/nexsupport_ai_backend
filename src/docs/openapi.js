@@ -74,7 +74,9 @@ export const openApiSpec = {
       'API REST de Next Support. El frontend solo consume /api/*; PostgreSQL es la fuente de verdad y la analitica se calcula con SQL real.',
   },
   servers: [{ url: '/api', description: 'API local' }],
+  security: [{ bearerAuth: [] }],
   tags: [
+    { name: 'Autenticacion' },
     { name: 'Salud' },
     { name: 'Incidentes' },
     { name: 'Conocimiento' },
@@ -85,10 +87,48 @@ export const openApiSpec = {
     { name: 'Interno' },
   ],
   paths: {
+    '/auth/login': {
+      post: {
+        tags: ['Autenticacion'],
+        summary: 'Iniciar sesion y obtener JWT',
+        security: [],
+        requestBody: body({ $ref: '#/components/schemas/LoginRequest' }, {
+          correo: 'usuario@example.com',
+          password: 'contrasena-de-usuario',
+        }),
+        responses: {
+          200: dataResponse('Sesion iniciada.', {
+            type: 'object',
+            properties: {
+              token: { type: 'string' },
+              tokenType: { type: 'string', example: 'Bearer' },
+              expiraEn: { type: 'string', format: 'date-time' },
+              usuario: { $ref: '#/components/schemas/Usuario' },
+            },
+          }),
+          400: errorResponse('Correo o contrasena invalidos.'),
+          401: errorResponse('Credenciales invalidas.', 'CREDENCIALES_INVALIDAS'),
+          429: errorResponse('Demasiados intentos de login.', 'DEMASIADOS_INTENTOS_LOGIN'),
+        },
+      },
+    },
+    '/auth/me': {
+      get: {
+        tags: ['Autenticacion'],
+        summary: 'Obtener el usuario autenticado',
+        responses: {
+          200: dataResponse('Usuario autenticado.', {
+            $ref: '#/components/schemas/Usuario',
+          }),
+          401: errorResponse('JWT ausente, invalido o expirado.', 'NO_AUTENTICADO'),
+        },
+      },
+    },
     '/health': {
       get: {
         tags: ['Salud'],
         summary: 'Estado de la API y PostgreSQL',
+        security: [],
         responses: {
           200: dataResponse('API y base de datos disponibles.', {
             type: 'object',
@@ -257,10 +297,10 @@ export const openApiSpec = {
           { articuloId: 15, motivo: 'manual' },
         ),
         responses: {
-          202: dataResponse('Reindexacion solicitada.', {
+          200: dataResponse('Reindexacion completada.', {
             type: 'object',
             properties: {
-              estado: { type: 'string', example: 'SOLICITADA' },
+              estado: { type: 'string', example: 'COMPLETADA' },
               resultado: { type: 'object', additionalProperties: true },
             },
           }),
@@ -560,14 +600,7 @@ export const openApiSpec = {
         tags: ['Interno'],
         summary: 'Articulos activos y verificados para el Flujo 1 de n8n',
         description: 'Protegido con la cabecera x-internal-token (o Authorization: Bearer).',
-        parameters: [
-          {
-            name: 'x-internal-token',
-            in: 'header',
-            required: true,
-            schema: { type: 'string' },
-          },
-        ],
+        security: [{ internalToken: [] }],
         responses: {
           200: dataResponse('Articulos elegibles con su contenidoHash.', {
             type: 'array',
@@ -580,6 +613,10 @@ export const openApiSpec = {
   },
 
   components: {
+    securitySchemes: {
+      bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+      internalToken: { type: 'apiKey', in: 'header', name: 'x-internal-token' },
+    },
     parameters: {
       Page: { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
       Limit: {
@@ -612,6 +649,20 @@ export const openApiSpec = {
       },
     },
     schemas: {
+      LoginRequest: {
+        type: 'object',
+        required: ['correo', 'password'],
+        properties: {
+          correo: { type: 'string', format: 'email', maxLength: 160 },
+          password: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 72,
+            description: 'Maximo 72 bytes UTF-8 por el limite de bcrypt.',
+          },
+        },
+        additionalProperties: false,
+      },
       Error: {
         type: 'object',
         properties: {

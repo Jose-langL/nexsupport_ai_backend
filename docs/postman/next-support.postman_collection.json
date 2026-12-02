@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Next Support Backend",
-    "description": "Colección de pruebas funcionales del backend Next Support. Usa el seed sintético y un n8n simulado o real. Variable baseUrl: http://localhost:3000/api",
+    "description": "Functional API collection. Set loginPassword, run POST /auth/login to save accessToken, then run the protected requests. Internal endpoints also require internalToken. Base URL: http://localhost:3000/api.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -22,11 +22,67 @@
       "value": "1"
     },
     {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "loginEmail",
+      "value": "ana.morales@example.com"
+    },
+    {
+      "key": "loginPassword",
+      "value": ""
+    },
+    {
       "key": "internalToken",
-      "value": "cambiar-token-interno"
+      "value": ""
     }
   ],
   "item": [
+    {
+      "name": "00 Autenticacion",
+      "item": [
+        {
+          "name": "POST /auth/login",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"correo\": \"{{loginEmail}}\",\n  \"password\": \"{{loginPassword}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set(\"accessToken\", pm.response.json().data.token);",
+                  "}",
+                  "pm.test(\"Login succeeded\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
     {
       "name": "00 Salud",
       "item": [
@@ -353,15 +409,15 @@
           },
           "response": [
             {
-              "name": "202 Reindexacion solicitada",
+              "name": "200 Reindexacion completada",
               "originalRequest": {
                 "method": "POST",
                 "url": {
                   "raw": "{{baseUrl}}/articulos/reindexar"
                 }
               },
-              "status": "Accepted",
-              "code": 202,
+              "status": "OK",
+              "code": 200,
               "_postman_previewlanguage": "json",
               "header": [
                 {
@@ -369,7 +425,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"data\": {\n    \"estado\": \"SOLICITADA\",\n    \"resultado\": { \"indexados\": 12, \"omitidos\": 0, \"fallidos\": 0 }\n  }\n}"
+              "body": "{\n  \"data\": {\n    \"estado\": \"COMPLETADA\",\n    \"resultado\": { \"estado\": \"OK\", \"accion\": \"SINCRONIZADO\", \"articulosProcesados\": 12 }\n  }\n}"
             },
             {
               "name": "502 Flujo 1 caido",
@@ -836,7 +892,7 @@
                   "value": "application/json"
                 }
               ],
-              "body": "{\n  \"data\": [\n    {\n      \"id\": 1,\n      \"titulo\": \"Falla intermitente de DNS corporativo\",\n      \"contenidoHash\": \"b765bc89999f1a39497aa544d57954f978f194ec7...\",\n      \"fechaActualizacion\": \"2026-08-01T06:00:00.000Z\",\n      \"indexadoEn\": null\n    }\n  ]\n}"
+              "body": "{\n  \"data\": [\n    {\n      \"id\": 1,\n      \"titulo\": \"Falla intermitente de DNS corporativo\",\n      \"contenidoHash\": \"b765bc89999f1a39497aa544d57954f978f194ec7...\",\n      \"fechaActualizacion\": \"2026-08-01T00:00:00.000Z\",\n      \"indexadoEn\": null\n    }\n  ]\n}"
             },
             {
               "name": "401 Token invalido",
@@ -861,5 +917,15 @@
         }
       ]
     }
-  ]
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  }
 }

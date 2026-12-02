@@ -190,6 +190,12 @@ export function crearAsistenteService({
       });
 
       const cuerpo = normalizarCuerpo(payload);
+      if (!cuerpo || typeof cuerpo !== 'object' || Array.isArray(cuerpo)) {
+        throw AppError.badGateway(
+          'N8N_RESPUESTA_INVALIDA',
+          'n8n devolvio una respuesta con formato invalido.',
+        );
+      }
       const estadoN8n = textoLimpio(cuerpo.estado).toUpperCase();
 
       if (estadoN8n === 'ERROR') {
@@ -199,9 +205,16 @@ export function crearAsistenteService({
         );
       }
 
+      if (!['RESPONDIDA', 'SIN_RESULTADOS'].includes(estadoN8n)) {
+        throw AppError.badGateway(
+          'N8N_RESPUESTA_INVALIDA',
+          'n8n devolvio una respuesta sin un estado reconocido.',
+        );
+      }
+
       const fuentesBrutas = extraerFuentes(cuerpo);
 
-      if (estadoN8n === 'SIN_RESULTADOS' || fuentesBrutas.length === 0) {
+      if (estadoN8n === 'SIN_RESULTADOS') {
         await db`
           UPDATE consultas_ia
           SET estado = 'SIN_RESULTADOS'
@@ -214,6 +227,13 @@ export function crearAsistenteService({
           pasos: [],
           fuentes: [],
         };
+      }
+
+      if (fuentesBrutas.length === 0) {
+        throw AppError.badGateway(
+          'N8N_RESPUESTA_INVALIDA',
+          'n8n marco la consulta como respondida pero no devolvio fuentes.',
+        );
       }
 
       const solucion = extraerTexto(cuerpo);

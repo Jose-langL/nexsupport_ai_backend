@@ -134,6 +134,8 @@ export async function listarArticulos(filtros) {
         ac.titulo ILIKE ${patron}
         OR ac.problema ILIKE ${patron}
         OR ac.sintomas ILIKE ${patron}
+        OR ac.causa ILIKE ${patron}
+        OR ac.solucion ILIKE ${patron}
       )`);
     }
     if (!partes.length) return sql``;
@@ -220,6 +222,9 @@ export async function actualizarArticulo(id, datos) {
   const verificado = datos.verificado ?? Boolean(existente.verificado);
   const elegibleAnterior = Boolean(existente.activo && existente.verificado);
   const elegibleNuevo = activo && verificado;
+  const estadoCambio =
+    activo !== Boolean(existente.activo) ||
+    verificado !== Boolean(existente.verificado);
 
   await sql`
     UPDATE articulos_conocimiento
@@ -233,7 +238,7 @@ export async function actualizarArticulo(id, datos) {
       verificado = ${verificado},
       contenido_hash = ${contenidoHash},
       autor_id = ${autorId},
-      fecha_actualizacion = ${contenidoCambio ? new Date() : existente.fecha_actualizacion}
+      fecha_actualizacion = ${contenidoCambio || estadoCambio ? new Date() : existente.fecha_actualizacion}
     WHERE id = ${id}
   `;
 
@@ -266,10 +271,16 @@ export async function cambiarEstadoArticulo(id, datos) {
   const verificado = datos.verificado ?? Boolean(existente.verificado);
   const elegibleAnterior = Boolean(existente.activo && existente.verificado);
   const elegibleNuevo = activo && verificado;
+  const estadoCambio =
+    activo !== Boolean(existente.activo) ||
+    verificado !== Boolean(existente.verificado);
 
   await sql`
     UPDATE articulos_conocimiento
-    SET activo = ${activo}, verificado = ${verificado}
+    SET
+      activo = ${activo},
+      verificado = ${verificado},
+      fecha_actualizacion = ${estadoCambio ? new Date() : existente.fecha_actualizacion}
     WHERE id = ${id}
   `;
 
@@ -324,7 +335,7 @@ export async function reindexarArticulos({ articuloId, motivo }) {
   }
 
   const resultado = respuesta?.resultado ?? respuesta?.data ?? respuesta ?? {};
-  return { estado: 'SOLICITADA', resultado };
+  return { estado: 'COMPLETADA', resultado };
 }
 
 export async function obtenerArticulosElegibles() {

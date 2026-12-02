@@ -94,7 +94,7 @@ const env = {
   JWT_SECRET: leerSecreto('JWT_SECRET', 32),
   JWT_EXPIRES_IN: leerExpiracion('JWT_EXPIRES_IN', '8h'),
   BCRYPT_ROUNDS: leerEntero('BCRYPT_ROUNDS', 10, 8, 15),
-  INTERNAL_API_TOKEN: leerTexto('INTERNAL_API_TOKEN', 'cambiar-token-interno'),
+  INTERNAL_API_TOKEN: leerSecreto('INTERNAL_API_TOKEN', 32),
   DB_POOL_MAX: leerEntero('DB_POOL_MAX', 10, 1, 50),
 };
 

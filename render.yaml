@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: next-support-backend
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: N8N_WEBHOOK_RAG_URL
+        sync: false
+      - key: N8N_WEBHOOK_INDEX_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: INTERNAL_API_TOKEN
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 8h
+      - key: BCRYPT_ROUNDS
+        value: "10"
+      - key: DB_POOL_MAX
+        value: "10"
+      - key: N8N_TIMEOUT_MS
+        value: "30000"
+      - key: RAG_SIMILARITY_THRESHOLD
+        value: "0.68"
+      - key: RAG_TOP_K
+        value: "5"

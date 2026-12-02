@@ -189,7 +189,18 @@ El backend usa PostgreSQL remoto de Aiven tanto desde local como desde Render. C
 
 El archivo `render.yaml` define un Web Service Docker para el backend. Al crear el Blueprint, proporciona en Render `DATABASE_URL` (URI Aiven con TLS), `CORS_ORIGIN` (origen del frontend desplegado) y las URL públicas de los webhooks `N8N_WEBHOOK_RAG_URL` y `N8N_WEBHOOK_INDEX_URL`. Render genera `JWT_SECRET` e `INTERNAL_API_TOKEN`; copia el token interno generado a las variables del stack n8n. El stack n8n local no es accesible desde Render: los dos webhooks y la URL `NEXSUPPORT_API_BASE_URL` de n8n deben apuntar a servicios desplegados y accesibles por red. En Aiven, permite la salida del servicio Render en la lista de IPs del servicio (o configura egress estático); no abras el acceso a cualquier IP.
 
-El contenedor ejecuta `db:migrate` antes de iniciar la API y expone `/api/health` como chequeo de disponibilidad. La carga inicial de datos no se ejecuta automáticamente; no ejecutes `db:seed` en producción porque crea cuentas de demostración.
+El contenedor ejecuta `db:migrate` antes de iniciar la API y expone `/api/health` como chequeo de disponibilidad. En una base vacía, configura primero el URI de Aiven en el `.env` local y crea el administrador desde un equipo confiable:
+
+```bash
+read -r -p "Admin name: " ADMIN_BOOTSTRAP_NAME
+read -r -p "Admin email: " ADMIN_BOOTSTRAP_EMAIL
+read -r -s -p "Admin password: " ADMIN_BOOTSTRAP_PASSWORD; printf '\n'
+export ADMIN_BOOTSTRAP_NAME ADMIN_BOOTSTRAP_EMAIL ADMIN_BOOTSTRAP_PASSWORD
+npm run db:bootstrap-admin
+unset ADMIN_BOOTSTRAP_NAME ADMIN_BOOTSTRAP_EMAIL ADMIN_BOOTSTRAP_PASSWORD
+```
+
+El script exige una contraseña de al menos 16 caracteres, crea el administrador solo si todavía no existe uno y no guarda la contraseña en el repositorio. No ejecutes `db:seed` en producción: contiene cuentas de demostración y se bloquea cuando `NODE_ENV=production`.
 
 ## 5. Áreas del backend
 

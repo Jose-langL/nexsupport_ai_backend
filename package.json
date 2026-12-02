@@ -14,6 +14,7 @@
     "test:watch": "vitest",
     "lint": "eslint .",
     "db:migrate": "node scripts/migrate.js",
+    "db:bootstrap-admin": "node scripts/bootstrap-admin.js",
     "db:seed": "node scripts/seed.js",
     "db:reset": "node scripts/migrate.js && node scripts/seed.js"
   },

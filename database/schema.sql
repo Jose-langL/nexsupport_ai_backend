@@ -4,7 +4,7 @@ CREATE TABLE areas (
     nombre      VARCHAR(80) NOT NULL UNIQUE,
     descripcion TEXT,
     activo      BOOLEAN NOT NULL DEFAULT TRUE,
-    creado_en   TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+    creado_en   TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Usuarios --
@@ -17,7 +17,7 @@ CREATE TABLE usuarios (
                     CHECK (rol IN ('ADMINISTRADOR', 'USUARIO')),
     area_id         BIGINT NOT NULL REFERENCES areas(id) ON DELETE RESTRICT,
     activo          BOOLEAN NOT NULL DEFAULT TRUE,
-    creado_en       TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    creado_en       TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uq_usuarios_correo UNIQUE (correo),
     CONSTRAINT chk_usuarios_correo_minusculas CHECK (correo = LOWER(correo))
 );

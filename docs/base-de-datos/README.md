@@ -12,9 +12,13 @@ Este documento describe el modelo relacional propuesto para Next Support y sirve
 - Los identificadores y nombres de columnas SQL usan `snake_case`; la API puede exponer DTOs en `camelCase`.
 - Las relaciones se implementan con claves foráneas y `ON DELETE RESTRICT` cuando se requiere conservar historial.
 - Las consultas de aplicación deben parametrizar valores. Los cambios al esquema se mantienen como SQL versionado; no se modela ni genera esquema con ORM.
-- `schema.sql` crea el esquema y `seed.sql` carga datos de desarrollo. Aún no hay una secuencia de migraciones incrementales documentada.
+- `schema.sql` define la línea base; `database/migrations/NNN_*.sql` contiene cambios incrementales versionados y `schema_migrations` registra cuáles se aplicaron. `seed.sql` carga datos de desarrollo.
 
-## 2. Entidades
+## 2. Migraciones
+
+`npm run db:migrate` aplica la línea base y las migraciones pendientes en orden, una sola vez y bajo un bloqueo asesor de PostgreSQL. En una base existente sin historial, registra la línea base cuando están presentes las nueve tablas; si detecta un esquema parcial, se detiene para evitar cambios ambiguos. La migración `002_timestamps_and_seed_hashes.sql` convierte los campos de creación heredados interpretando sus fechas sin zona como UTC y corrige los hashes de artículos de demostración.
+
+## 3. Entidades
 
 El modelo relacional tiene nueve tablas. Se mantienen las entidades de dominio ya propuestas y se incluyen `areas` para la relación organizacional del usuario y `usuario_id` en `calificaciones` para identificar quién calificó.
 

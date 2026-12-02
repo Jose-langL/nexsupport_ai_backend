@@ -65,7 +65,7 @@ El enunciado llegó con varias secciones vacías. Se conservan literalmente en `
 | **RF07** | Dashboard con indicadores y gráficos interactivos filtrados por fechas, categorías y prioridades, a partir de datos almacenados y cálculos verificables, no de cifras de IA. | Cada cifra es trazable a una consulta SQL; los filtros son los mismos del backend; el dashboard no llama a Gemini, Qdrant ni n8n; el valor mostrado coincide con el endpoint. | `/api/analitica/dashboard` y el resto de `/api/analitica/*`. | `Incidente`, `Categoria`, `ConsultaIA`, `RespuestaIA`, `Calificacion`. | Backend Node.js `[PENDIENTE PROFESOR]` + PostgreSQL; frontend en otro repo. | TF-05; V-01 (inspección de red). |
 | **RF08** | Guardar cada consulta inteligente, respuesta, fuentes, estado y fecha; calificar la utilidad de 1 a 5. | Cada consulta crea `ConsultaIA` con estado; `RESPONDIDA` crea `RespuestaIA` y `FuenteRespuesta`; `SIN_RESULTADOS` y `ERROR` se persisten sin respuesta inventada; el historial por incidente se consulta; la calificación 1–5 se persiste. | `POST /api/chat`; `GET /api/incidentes/:id/asistencias`; `POST /api/respuestas/:id/calificacion`. | `ConsultaIA`, `RespuestaIA`, `FuenteRespuesta`, `Calificacion`. | Backend Node.js `[PENDIENTE PROFESOR]` + PostgreSQL. | TF-09, TF-10, TF-08. |
 
-> **Nota de stack:** el enunciado pide **Spring Boot** y **relaciones JPA** (§3, §7, §11 y entregables). La decisión del equipo es Node.js 20+ sin framework web y SQL con claves foráneas. Toda la columna "Componente" que dice "Backend Node.js" arrastra el marcador `[PENDIENTE PROFESOR]`. No se repite en cada celda para no volver ilegible la tabla, pero aplica a RF01–RF08.
+> **Nota de stack:** el enunciado pide **Spring Boot** y **relaciones JPA** (§3, §7, §11 y entregables). La decisión del equipo es Node.js 24+ sin framework web y SQL con claves foráneas. Toda la columna "Componente" que dice "Backend Node.js" arrastra el marcador `[PENDIENTE PROFESOR]`. No se repite en cada celda para no volver ilegible la tabla, pero aplica a RF01–RF08.
 
 ### 3.2 Detalle por requisito
 
@@ -301,7 +301,7 @@ Estas reglas no están numeradas en la sección 11, pero se desprenden de RF, pr
 > - §3, §7, §11 y entregables piden **Spring Boot** y **relaciones JPA**.
 > - RF03 y §11 nombran **OpenRouter**.
 >
-> **Decisión del equipo (pendiente de aval):** backend Node.js 20+ con módulos ES, sin framework web; PostgreSQL 16 con SQL parametrizado; Gemini obligatorio para embeddings y generación; OpenRouter solo como alternativa documentada y no activa. `[DECISIÓN EQUIPO]` `[PENDIENTE PROFESOR]`
+> **Decisión del equipo (pendiente de aval):** backend Node.js 24+ con módulos ES, sin framework web; PostgreSQL 16 con SQL parametrizado; Gemini obligatorio para embeddings y generación; OpenRouter solo como alternativa documentada y no activa. `[DECISIÓN EQUIPO]` `[PENDIENTE PROFESOR]`
 >
 > **Consecuencia en T1:** ningún RF ni RN de este documento exige Spring Boot, JPA ni OpenRouter como tecnología vigente. Las menciones anteriores son citas del enunciado y quedan aquí, en una nota de decisión, para la revisión final de T12.
 
@@ -341,9 +341,9 @@ El enunciado no tiene una sección de RNF. Estos se desprenden de las reglas, la
 | **RNF-07** | Privacidad en Qdrant | Payload solo con IDs y clasificación; sin correo, nombre ni descripción libre del usuario. | Cliente Qdrant. | `[DECISIÓN EQUIPO]`. |
 | **RNF-08** | Timeouts y reintentos | Cada llamada externa tiene timeout; como máximo un reintento con espera corta; el agotamiento de cuota se traduce a un código interno. | Clientes Gemini, Qdrant, n8n. | — |
 | **RNF-09** | CORS y tamaño de cuerpo | Orígenes permitidos por variable de entorno; límite de tamaño del cuerpo; cabeceras de seguridad básicas. | Servidor HTTP. | — |
-| **RNF-10** | Portabilidad | Node.js 20+ con módulos ES; PostgreSQL 16; Docker Compose para postgres, qdrant, n8n y backend. | Infraestructura. | `[DECISIÓN EQUIPO]`. |
+| **RNF-10** | Portabilidad | Node.js 24+ con módulos ES; PostgreSQL 16; Docker Compose para postgres, qdrant, n8n y backend. | Infraestructura. | `[DECISIÓN EQUIPO]`. |
 | **RNF-11** | Rendimiento de listados | Paginación obligatoria en listados; índices justificados por consulta en T3. | Repositorios SQL. | — |
-| **RNF-12** | Sin autenticación de usuarios en el MVP | El MVP identifica al usuario en el cuerpo, no con login; se declara como riesgo y se revisa en T10. | API. | `[PENDIENTE PROFESOR]` (VAC-14). |
+| **RNF-12** | Autenticación y control de acceso | Login con bcrypt y JWT Bearer; las rutas protegidas derivan la identidad del token y las rutas internas validan token de servicio. | API. | Implementado; roles ADMINISTRADOR/USUARIO. |
 
 ---
 
@@ -386,7 +386,7 @@ El enunciado no tiene una sección de RNF. Estos se desprenden de las reglas, la
 1. **RF03 no tiene prueba funcional en la lista de 10.** Se propone V-03; falta confirmar si el profesor la acepta como evidencia. `[PENDIENTE PROFESOR]`
 2. **RF06 solo tiene TF-05 y TF-04.** Porcentaje de resolución, tiempo promedio y categorías top requieren V-04. `[PENDIENTE PROFESOR]`
 3. **RF07 es frontend.** En este repositorio solo se puede verificar el contrato y la inspección de red. `[DECISIÓN EQUIPO]`
-4. **No hay prueba de autenticación** porque el enunciado no la exige. `[PENDIENTE PROFESOR]` (VAC-14)
+4. La autenticación se verifica en `tests/unit/auth.test.js`; conservar pruebas para login, JWT y permisos.
 5. **No hay prueba de concurrencia ni de carga.** El enunciado no fija volúmenes. `[PENDIENTE PROFESOR]` (VAC-05)
 
 ---
@@ -395,7 +395,7 @@ El enunciado no tiene una sección de RNF. Estos se desprenden de las reglas, la
 
 | ID | Decisión | Estado | Impacto en requisitos | Documento futuro |
 |---|---|---|---|---|
-| DE-01 | Backend Node.js 20+ con módulos ES, sin framework web; servidor `http` nativo y router propio. | `[DECISIÓN EQUIPO]` | RF01–RF08 y RN-01. | ADR en T2. |
+| DE-01 | Backend Node.js 24+ con módulos ES, sin framework web; servidor `http` nativo y router propio. | `[DECISIÓN EQUIPO]` | RF01–RF08 y RN-01. | ADR en T2. |
 | DE-02 | PostgreSQL 16 con el paquete npm `postgres` (Postgres.js) y SQL parametrizado; no se usará Prisma ni otro ORM. | Definido | RF01, RF02, RF06, RF08; RNF-04. | ADR-02 en `docs/arquitectura.md`. |
 | DE-03 | Validación con `express-validator`, rechazo de campos desconocidos y mensajes por campo. | Definido | RNF-05; TF-07. | ADR-03 en `docs/arquitectura.md`. |
 | DE-04 | Gemini obligatorio para embeddings y generación; OpenRouter solo como alternativa no activa. | `[DECISIÓN EQUIPO]` + `[PENDIENTE PROFESOR]` | RF03, RF04, RF05; VAC-07. | ADR en T2 y T5. |
@@ -407,14 +407,14 @@ El enunciado no tiene una sección de RNF. Estos se desprenden de las reglas, la
 
 ## 9. Preguntas abiertas (se consolidan en T12)
 
-1. ¿Se aprueba Node.js 20+ sin framework en lugar de Spring Boot? (VAC-06)
+1. ¿Se aprueba Node.js 24+ sin framework en lugar de Spring Boot? (VAC-06)
 2. ¿Se aprueba Gemini obligatorio y OpenRouter solo como alternativa no activa? El enunciado nombra OpenRouter en RF03 y §11. (VAC-07)
 3. ¿Se aprueba `express-validator` como librería de validación? (DE-03)
 4. ¿Cuál es la lista definitiva de indicadores de la sección 6? Llegó vacía. (VAC-03)
 5. ¿El Flujo 1 lo dispara n8n leyendo del backend, o el backend lo dispara? (VAC-04)
 6. ¿Cuál es el volumen mínimo y la distribución de datos iniciales de la sección 9? (VAC-05)
 7. ¿Qué modelo y dimensión de Gemini se fijan? `[POR VERIFICAR]` en `ai.google.dev`. (VAC-03, RF03)
-8. ¿Se requiere autenticación de usuarios o basta con identificar al usuario en el cuerpo? (VAC-14)
+8. VAC-14 se conserva como pregunta del enunciado original; la implementación actual sí exige autenticación JWT.
 9. ¿Se confirma que los incidentes van en la colección `incidentes` y nunca son fuente del chatbot? ¿Habrá endpoint de casos similares? (RN-13)
 10. "Usuario responsable" en RF01: ¿es quien reporta o quien atiende? (VAC-10)
 11. ¿El artículo usa `activo` + `verificado` o un único `estado`? (VAC-08, VAC-09)

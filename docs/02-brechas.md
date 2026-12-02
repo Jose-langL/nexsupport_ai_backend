@@ -3,6 +3,7 @@
 > **Tarea:** Fase B · Diagnóstico de lo existente
 > **Rama:** `docs/requisitos`
 > **Fecha:** 29/11/2026
+> **Nota de vigencia:** este documento registra el diagnóstico histórico de esa fecha; varias brechas, incluida autenticación, pruebas y migraciones, ya fueron corregidas después. No usar sus estados como descripción del código actual.
 > **Fuente de verdad:** [`00-enunciado.txt`](00-enunciado.txt) y [`01-requisitos.md`](01-requisitos.md).
 > **Evidencia del estado auditado:** lectura del repositorio y `docs/`; ejecución de `npm test`, `npm run lint` y `npx prisma validate` el 29/11/2026. Las referencias a Prisma describen el código existente durante esa auditoría, no el stack objetivo.
 
@@ -294,7 +295,7 @@ Estas contradicciones ya estaban registradas en T1. Se repiten aquí porque el c
 | Calificación | `POST /api/respuestas/:id/calificaciones` con 1–5 y comentario. | Implementado; sin unicidad. | Parcial (B-18) |
 | Dashboard | `/api/analitica/*` con los mismos filtros y sin cálculos locales. | Implementado; 7 KPI. | Parcial (B-23) |
 | Regla de red | Todo pasa por `/api/*`; nada de n8n, Qdrant ni Gemini en el navegador. | Se cumple: el frontend solo conoce el backend. | No |
-| Autenticación | No definida en el enunciado. | No implementada. | `[PENDIENTE PROFESOR]` |
+| Autenticación | No definida en el enunciado. | No implementada en la fecha histórica del diagnóstico. | `[PENDIENTE PROFESOR]` |
 
 **Consecuencia práctica:** el frontend puede avanzar con incidentes, conocimiento, asistente, historial y dashboard si acepta catálogos temporales. No puede cerrar el alta de incidentes sin una fuente real de categorías y usuarios.
 
@@ -328,7 +329,7 @@ No es una planificación definitiva; es el orden mínimo para que T4 (contrato),
 | `npm run lint` | Sin errores. |
 | `npx prisma validate` con `DATABASE_URL` ficticio | Esquema válido. |
 | Cambios en código de aplicación | Ninguno. |
-| Archivos modificados en esta fase | `docs/02-brechas.md` y la entrada de Fase B en `AI_USAGE.md`. |
+| Archivos modificados en esta fase | `docs/02-brechas.md`. |
 
 ---
 

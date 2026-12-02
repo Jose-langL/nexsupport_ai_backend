@@ -138,7 +138,7 @@ Servicio
 | Campo | Detalle |
 |---|---|
 | **Contexto** | El frontend es HTML/CSS/JS; el equipo maneja JavaScript; el plazo es corto y el backend es de tamaño medio. |
-| **Decisión** | Implementar el backend con Node.js 20 + Express 4 en ESM. |
+| **Decisión** | Implementar el backend con Node.js 24 + Express 4 en ESM. |
 | **Alternativas** | Spring Boot: descartado por introducir un segundo lenguaje y más configuración. Fastify: descartado por menor familiaridad del equipo y menos ejemplos para la evaluación. NestJS: descartado por sobreestructura para el alcance. |
 | **Consecuencias** | Un solo lenguaje en todo el proyecto; arranque rápido; el equipo debe cuidar la organización por capas para no convertir los controladores en "todo el backend". |
 | **Mitigación** | Estructura de carpetas estricta, validación con `express-validator` y pruebas unitarias de servicios. |
@@ -166,7 +166,7 @@ Servicio
 
 | Campo | Detalle |
 |---|---|
-| **Contexto** | Node 20 ya incluye `fetch`; solo se necesita POST JSON con timeout. |
+| **Contexto** | Node.js incluye `fetch`; solo se necesita POST JSON con timeout. |
 | **Decisión** | `fetch` + `AbortController` en `src/clients/n8n.client.js`. |
 | **Consecuencias** | Cero dependencias extra; control explícito de timeout y errores. |
 | **Riesgo** | Hay que traducir manualmente los errores de red a `AppError`; está cubierto en el cliente. |
@@ -180,14 +180,14 @@ Servicio
 | **Consecuencias** | Cada regla de negocio se puede probar sin HTTP; los controladores quedan triviales. |
 | **Riesgo** | Más archivos; se compensa con nombres predecibles y documentación de áreas. |
 
-### ADR-06 — Sin autenticación en el MVP
+### ADR-06 — Autenticación JWT añadida al backend
 
 | Campo | Detalle |
 |---|---|
 | **Contexto** | Los requerimientos evaluados son RF01–RF08 y las 10 pruebas; no se exige login. |
-| **Decisión** | No implementar autenticación en esta entrega; dejar `CORS_ORIGIN` restringido y el backend como único punto de entrada. |
-| **Consecuencias** | Menos alcance y menos riesgo de bloqueo; el sistema no debe exponerse a Internet sin autenticación. |
-| **Trabajo futuro** | JWT + roles (técnico, supervisor, administrador) y rate limiting. |
+| **Decisión** | El backend autentica usuarios con JWT HS256 y bcrypt. Las rutas protegidas requieren Bearer; las rutas internas de n8n requieren `x-internal-token`. |
+| **Consecuencias** | Se requiere configurar `JWT_SECRET` e `INTERNAL_API_TOKEN`; cuentas y áreas inactivas no pueden iniciar sesión. |
+| **Trabajo futuro** | Mantener roles sincronizados con los permisos del frontend y rotar secretos de despliegue. |
 
 ### ADR-07 — Envoltorio `{ data }` / `{ error }`
 
@@ -210,7 +210,7 @@ Servicio
 | Inyección SQL | Consultas parametrizadas del driver `postgres`; no concatenar entradas | ✅ |
 | Secretos | `dotenv` + `.env` ignorado; `.env.example` ficticio | ✅ |
 | Stack traces | Solo en `development` | ✅ |
-| Autenticación | No incluida en el MVP | ⏳ Futuro |
+| Autenticación | JWT Bearer + bcrypt; token interno para n8n | ✅ |
 | Rate limiting | `express-rate-limit`: 120 peticiones/minuto por IP | ✅ |
 | HTTPS | Responsabilidad del proxy/despliegue | ⏳ Infra |
 
@@ -244,7 +244,7 @@ Servicio
 ```text
 Docker Compose
 ├── db        PostgreSQL 16 + volumen + healthcheck
-├── backend   Node 20 + migraciones SQL + /api/health
+├── backend   Node 24 + migraciones SQL + /api/health
 ├── n8n       Flujos 1 y 2 (red interna)
 ├── qdrant    Vectores (red interna)
 └── frontend  Nginx/estático con proxy /api → backend:3000
@@ -259,8 +259,8 @@ Docker Compose
 
 ## 10. Deuda técnica aceptada para el MVP
 
-1. Sin autenticación ni roles.
-2. Sin rate limiting.
+1. Revisar periódicamente la matriz de permisos por rol y el acceso a recursos.
+2. Sin límites diferenciados por rol de usuario; existe un límite global y otro específico para login.
 3. Sin cola de reintentos para indexación (se resuelve con reejecución manual del Flujo 1).
 4. Sin métricas Prometheus/OpenTelemetry.
 5. Sin pruebas de carga.

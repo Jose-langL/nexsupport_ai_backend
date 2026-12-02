@@ -26,7 +26,7 @@ Backend Next Support · cierre de implementación · 30/11/2026
 
 ## Conclusión
 
-- `npm run lint` y `npm test` pasan (27 pruebas).
+- `npm run lint` y `npm test` pasan (40 pruebas en la rama de arreglos).
 - El flujo HTTP completo (incidentes, artículos, reindexación, RAG, historial,
   calificación y analítica) funciona contra PostgreSQL con n8n simulado.
 - Las pruebas TF-01, TF-02 y V-03 requieren el stack real de n8n + Qdrant + Gemini

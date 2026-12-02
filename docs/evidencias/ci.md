@@ -1,10 +1,6 @@
-# Evidencia de integración continua (BE-QA-07)
+# Evidencia de verificación local (BE-QA-07)
 
-Comando ejecutado antes del cierre:
-
-```bash
-npm run lint && npm test
-```
+Verificación de la rama de arreglos ejecutada el 1/12/2026 con `npm run lint`, `npm test` y `npm audit`.
 
 ## ESLint
 
@@ -21,25 +17,23 @@ Sin errores ni advertencias.
 > next-support-backend@1.0.0 test
 > vitest run
 
- RUN  v2.1.9 /home/velas/Documentos/repos_locales/nexsupport_ai_backend
+ RUN  v5.1.2 /home/velas/Documentos/repos_locales/nexsupport_ai_backend
 
- ✓ tests/unit/asistente.service.test.js (5 tests) 19ms
- ✓ tests/unit/schemas.test.js (19 tests) 47ms
- ✓ tests/unit/app.test.js (3 tests) 51ms
-
- Test Files  3 passed (3)
-      Tests  27 passed (27)
-   Start at  11:48:49
-   Duration  1.23s
+ Test Files  5 passed (5)
+      Tests  40 passed (40)
+   Start at  21:27:10
+   Duration  1.08s
 ```
 
 ## Cobertura de las pruebas
 
 | Archivo | Qué verifica |
 |---|---|
-| `tests/unit/schemas.test.js` | `express-validator`: enums, rangos de fechas, paginación 1–100, PATCH vacío, campos desconocidos, calificación entera 1–5. |
+| `tests/unit/schemas.test.js` | `express-validator`: enums, rangos de fechas, paginación 1–100, PATCH vacío, campos desconocidos, calificación entera 1–5 y límite bcrypt de 72 bytes UTF-8. |
 | `tests/unit/asistente.service.test.js` | `DESCRIPCION_VACIA` sin llamar a n8n, `SIN_RESULTADOS` sin insertar respuesta, `ERROR` + 502 si n8n falla, persistencia de respuesta/fuentes, deduplicación por artículo, umbral y `topK`. |
-| `tests/unit/app.test.js` | `404 RUTA_NO_ENCONTRADA` con el sobre de error estable, `/api/openapi.json` válido y cabeceras de seguridad. |
+| `tests/unit/app.test.js` | `404 RUTA_NO_ENCONTRADA`, OpenAPI con autenticación Bearer y cabeceras de seguridad. |
+| `tests/unit/auth.test.js` | Hash bcrypt, validación de login, JWT y resolución de identidad por rol. |
+| `tests/unit/n8n.client.test.js` | El cliente envía el secreto compartido en la cabecera del webhook. |
 
 Las pruebas no necesitan PostgreSQL ni n8n: `src/config/db.js` y
 `src/clients/n8n.client.js` se mockean en `tests/unit/asistente.service.test.js`, y

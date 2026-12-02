@@ -21,7 +21,7 @@ Este documento es la fuente de verdad para repartir el trabajo del backend. Cada
 | **BE-RAG** | Asistente IA | Puente con n8n, estados de `ConsultaIA`, validación de fuentes, historial y calificación. | Persona 3 | 8 | 26 h |
 | **BE-ANA** | Analítica | KPI calculados con SQL reproducible y endpoints del dashboard. | Persona 2 | 6 | 20 h |
 | **BE-QA** | Calidad | Pruebas unitarias/integración, Postman y evidencias de las pruebas funcionales. | Persona 4 / Persona 2 / Persona 3 | 7 | 20 h |
-| **BE-DOC** | Documentación y Git | README, contratos, reglas, ADRs, `AI_USAGE.md` y sincronización con el plan global. | Persona 4 | 5 | 14 h |
+| **BE-DOC** | Documentación y Git | README, contratos, reglas, ADRs y sincronización con el plan global. | Persona 4 | 5 | 14 h |
 | | **Total** | | | **48** | **149 h** |
 
 > Las horas son estimaciones de una sola persona. El equipo puede paralelizar; las tareas marcadas **Must** suman ~120 h y son el mínimo entregable.
@@ -47,7 +47,7 @@ Este documento es la fuente de verdad para repartir el trabajo del backend. Cada
 | **BE-INF-02** | Implementar `src/config/env.js` con validación manual de `NODE_ENV`, `PORT`, `LOG_LEVEL`, `CORS_ORIGIN`, `DATABASE_URL`, las dos URLs de n8n, `N8N_TIMEOUT_MS`, `RAG_SIMILARITY_THRESHOLD` y `RAG_TOP_K`; exportar `env` y `corsOrigins`. | `src/config/env.js`, `.env.example`, `.gitignore` | Si falta `DATABASE_URL` el proceso termina con mensaje claro; `.env` no está versionado. | Must | 3 | 1 |
 | **BE-INF-03** | Componer `src/app.js` en este orden: `securityHeaders` → `cors` restringido → `requestLogger` → `express.json({ limit: '1mb' })` → Swagger → `express-rate-limit` → routers → `notFound` → `errorHandler`. | `src/app.js` | Una petición a una ruta inexistente devuelve `404` con `{ error: { code: "RUTA_NO_ENCONTRADA" } }`. | Must | 3 | 1 |
 | **BE-INF-04** | Implementar `src/server.js` con escucha en `env.PORT`, cierre ordenado ante `SIGINT`/`SIGTERM`, `server.close()` y cierre del cliente con `sql.end()`. | `src/server.js` | `Ctrl+C` cierra sin dejar el proceso colgado ni conexiones abiertas. | Must | 2 | 1 |
-| **BE-INF-05** | Crear `Dockerfile` (Node 20 alpine y migraciones SQL al arrancar) y `docker-compose.yml` con PostgreSQL 16, `healthcheck` y `depends_on: condition: service_healthy`. | `Dockerfile`, `docker-compose.yml` | `docker compose up --build` deja `db` saludable y `backend` respondiendo `/api/health`. | Must | 4 | 1 |
+| **BE-INF-05** | Crear `Dockerfile` (Node 24 alpine y migraciones SQL al arrancar) y `docker-compose.yml` con PostgreSQL 16, `healthcheck` y `depends_on: condition: service_healthy`. | `Dockerfile`, `docker-compose.yml` | `docker compose up --build` deja `db` saludable y `backend` respondiendo `/api/health`. | Must | 4 | 1 |
 | **BE-INF-06** | Implementar `GET /api/health` con `SELECT 1` a PostgreSQL, `uptime` y timestamp; devolver `503` con código `DB_NO_DISPONIBLE` si la BD no responde. | `controllers/health.controller.js`, `routes/health.routes.js` | `curl /api/health` devuelve `200` con `database: "ok"`; al apagar la BD devuelve `503`. | Should | 2 | 1 |
 
 ---
@@ -57,7 +57,7 @@ Este documento es la fuente de verdad para repartir el trabajo del backend. Cada
 | ID | Tarea específica | Archivos / evidencia | Criterio de aceptación | Prioridad | Horas | Sprint |
 |---|---|---|---|---|---|---|
 | **BE-DB-01** | Mantener en SQL las 9 tablas (`areas`, `usuarios`, `categorias`, `incidentes`, `articulos_conocimiento`, `consultas_ia`, `respuestas_ia`, `fuentes_respuesta`, `calificaciones`), relaciones y restricciones conforme a las entidades propuestas. | `database/schema.sql` | El DDL y el diagrama ER coinciden con las nueve tablas y sus relaciones. | Must | 4 | 1 |
-| **BE-DB-02** | Mantener el esquema inicial PostgreSQL con identificadores `BIGSERIAL`, fechas `TIMESTAMPTZ`/`TIMESTAMP(3)`, similitud `NUMERIC(5,4)` y restricciones declaradas. | `database/schema.sql` | El script crea el esquema completo en una base PostgreSQL vacía. | Must | 4 | 1 |
+| **BE-DB-02** | Mantener el esquema inicial PostgreSQL con identificadores `BIGSERIAL`, fechas `TIMESTAMPTZ`, similitud `NUMERIC(5,4)` y restricciones declaradas. | `database/schema.sql` | El script crea el esquema completo en una base PostgreSQL vacía. | Must | 4 | 1 |
 | **BE-DB-03** | Mantener claves foráneas, restricciones `UNIQUE` y los índices definidos en el esquema, incluidos índices para filtros de incidentes, resolución, usuarios, elegibilidad de artículos, historial IA y fuentes por artículo. | `database/schema.sql` | La inspección en `psql` confirma las claves e índices declarados. | Must | 4 | 1 |
 | **BE-DB-04** | Añadir `CHECK` de negocio: `fecha_resolucion >= fecha_creacion`, `similitud BETWEEN 0 AND 1`, `puntuacion BETWEEN 1 AND 5`; probar con `INSERT` inválidos que la BD los rechaza. | Migración SQL + captura de error | Los 3 `INSERT` inválidos fallan con violación de constraint. | Must | 3 | 1 |
 | **BE-DB-05** | Mantener el seed SQL de desarrollo con las entidades y relaciones del esquema, incluyendo categorías, áreas, usuarios, incidentes y artículos elegibles/no elegibles. | `database/seed.sql` | El seed carga sin violar FKs ni restricciones; las secuencias quedan listas para nuevos IDs. | Must | 5 | 1 |
@@ -131,7 +131,7 @@ Este documento es la fuente de verdad para repartir el trabajo del backend. Cada
 | **BE-DOC-01** | Mantener `README.md` con stack, estructura, arranque local/Docker, variables y tabla de endpoints. | `README.md` | Un integrante nuevo puede levantar la API siguiendo solo el README. | Must | 3 | 1 |
 | **BE-DOC-02** | Mantener `docs/api-contract.md` y `docs/reglas-negocio.md` sincronizados con los esquemas de validación y las rutas reales. | `docs/` | No hay endpoint sin contrato ni regla sin código que la aplique. | Must | 3 | 2 |
 | **BE-DOC-03** | Documentar la arquitectura y las decisiones (Node/Express/`postgres`/`express-validator`/fetch) en `docs/arquitectura.md` con ADRs. | `docs/arquitectura.md` | Cada decisión tiene contexto, alternativa descartada y consecuencia. | Must | 3 | 2 |
-| **BE-DOC-04** | Registrar en `AI_USAGE.md` las herramientas usadas, qué sugirió la IA y qué revisó/corrigió el equipo por sprint. | `/AI_USAGE.md` | Hay una entrada por sprint y por integrante. | Must | 2 | 1-3 |
+| **BE-DOC-04** | Revisar y mantener los documentos vigentes del proyecto. | `docs/` | No quedan instrucciones que dependan de archivos retirados. | Must | 2 | 1-3 |
 | **BE-DOC-05** | (Obsoleto) Sincronizar los documentos globales que vivían en `doc/`. | — | La carpeta `doc/` fue eliminada por decisión del equipo el 29/11/2026; la documentación vigente está en `docs/`. | — | 3 | 3 |
 
 ---
@@ -260,4 +260,4 @@ Una tarea del backend solo se marca `Hecho` si cumple **todo** esto:
 - [ ] `/api/docs` documenta todos los endpoints.
 - [ ] Las pruebas #4, #6, #7, #8, #9 y #10 tienen evidencia del backend.
 - [ ] No queda ninguna referencia a Spring Boot, JPA o Java en la documentación.
-- [ ] `AI_USAGE.md` actualizado y sin secretos.
+- [ ] Los documentos del proyecto coinciden con el estado vigente del backend.

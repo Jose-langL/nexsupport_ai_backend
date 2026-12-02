@@ -57,7 +57,7 @@ Base Relacional (PostgreSQL)            n8n (Flujos 1 y 2)
 | Componente | Tecnología | Responsabilidad |
 |---|---|---|
 | Frontend | HTML, CSS, JavaScript | Formularios, reportes, asistente RAG y visualización |
-| Backend | **Node.js 20 + Express + `postgres`** | API REST, validaciones con `express-validator`, SQL parametrizado, reglas de negocio y puente exclusivo hacia n8n |
+| Backend | **Node.js 24 + Express + `postgres`** | API REST, validaciones con `express-validator`, SQL parametrizado, reglas de negocio y puente exclusivo hacia n8n |
 | Base relacional | PostgreSQL 16 | Incidentes, usuarios, artículos, historial IA y calificaciones |
 | Base vectorial | Qdrant | Almacenamiento y búsqueda por similitud de embeddings |
 | Automatización | n8n | Flujo 1 (Indexación) y Flujo 2 (RAG) |
@@ -71,7 +71,7 @@ Base Relacional (PostgreSQL)            n8n (Flujos 1 y 2)
 
 1. Leer los requisitos y el diagnóstico en [01-requisitos.md](01-requisitos.md) y [02-brechas.md](02-brechas.md); resolver con el profesor los puntos marcados como `[PENDIENTE PROFESOR]`.
 2. Revisar las áreas y tareas del backend en [areas-y-tareas.md](areas-y-tareas.md) y asignar responsables.
-3. Configurar la estrategia de ramas y registrar el uso de IA en [AI_USAGE.md](../AI_USAGE.md).
+3. Configurar la estrategia de ramas y commits según las convenciones del equipo.
 4. Preparar variables de entorno y contenedores con las instrucciones de [README.md](../README.md).
 5. Levantar el backend y verificar `/api/health`.
 6. Validar cada etapa con el [contrato de API](api-contract.md) y las [reglas de negocio](reglas-negocio.md) antes de avanzar.

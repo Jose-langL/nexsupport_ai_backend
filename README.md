@@ -42,7 +42,6 @@ Las decisiones completas están en [docs/arquitectura.md](docs/arquitectura.md).
 ```text
 .
 ├── README.md                     # Este documento
-├── AI_USAGE.md                   # Registro de uso de IA
 ├── package.json                  # Scripts y dependencias
 ├── .env.example                  # Variables requeridas (sin secretos reales)
 ├── Dockerfile                    # Imagen de producción
@@ -94,16 +93,16 @@ Las decisiones completas están en [docs/arquitectura.md](docs/arquitectura.md).
 
 ### 3.1 Requisitos
 
-- Node.js >= 20 y npm >= 10.
+- Node.js >= 24 y npm >= 10.
 - PostgreSQL 16 (local o vía Docker).
 - n8n disponible para probar el asistente RAG (opcional para CRUD y analítica).
 
 ### 3.2 Instalación local
 
 ```bash
-cp .env.example .env          # completar DATABASE_URL y URLs de n8n
+cp .env.example .env          # completar DATABASE_URL y los secretos; n8n es opcional
 npm install
-npm run db:migrate            # aplica database/schema.sql si la BD está vacía
+npm run db:migrate            # aplica las migraciones SQL pendientes
 npm run db:seed               # carga los datos sintéticos
 npm run dev                   # API en http://localhost:3000/api
 ```
@@ -134,13 +133,13 @@ Swagger UI: <http://localhost:3000/api/docs>
 cp .env.example .env
 ```
 
-Completa el URI remoto de Aiven en `DATABASE_URL`, crea secretos aleatorios para `JWT_SECRET` e `INTERNAL_API_TOKEN`, y configura las URL de webhooks de n8n. Para generar los secretos ejecuta `openssl rand -hex 32` dos veces; configura el mismo `INTERNAL_API_TOKEN` en n8n. No uses los valores vacíos del ejemplo.
+Completa el URI remoto de Aiven en `DATABASE_URL` y crea secretos aleatorios para `JWT_SECRET` e `INTERNAL_API_TOKEN`. Para generar esos secretos ejecuta `openssl rand -hex 32` dos veces; configura el mismo `INTERNAL_API_TOKEN` en n8n. Las URL de n8n pueden quedar vacías mientras no uses RAG ni indexación. Si las configuras, genera también `N8N_WEBHOOK_AUTH_TOKEN` y asigna la cabecera compartida en ambos nodos Webhook.
 
 ```bash
 docker compose up --build
 ```
 
-> Compose levanta únicamente el backend. PostgreSQL se conecta a Aiven y n8n debe estar disponible en la red Docker externa `automatizacion-n8n_default`. El proyecto no levanta Aiven, Qdrant, n8n ni el frontend.
+> Compose levanta únicamente el backend. PostgreSQL se conecta a Aiven. n8n solo es necesario al usar indexación/RAG; si corre en Docker, el backend usa la red externa `automatizacion-n8n_default`. El proyecto no levanta Aiven, Qdrant, n8n ni el frontend.
 
 ### 3.4 Pruebas
 
@@ -162,11 +161,13 @@ Todas se validan al arrancar en `src/config/env.js`. Si falta una obligatoria, e
 |---|---|---|---|
 | `NODE_ENV` | No | `development` | `development` / `test` / `production` |
 | `PORT` | No | `3000` | Puerto HTTP |
+| `TRUST_PROXY_HOPS` | No | `0` local, `1` Render | Saltos proxy confiables para IP/rate limit |
 | `LOG_LEVEL` | No | `info` | Nivel de logs |
 | `CORS_ORIGIN` | No | `http://localhost:5173` | Orígenes permitidos (coma) |
 | `DATABASE_URL` | **Sí** | URI del servicio Aiven con `?sslmode=require` | Conexión PostgreSQL mediante TLS |
-| `N8N_WEBHOOK_RAG_URL` | **Sí** | `http://localhost:5678/webhook/rag-asistente` | Flujo 2 |
-| `N8N_WEBHOOK_INDEX_URL` | **Sí** | `http://localhost:5678/webhook/indexar-articulos` | Flujo 1 |
+| `N8N_WEBHOOK_RAG_URL` | No | Vacía hasta usar n8n | Flujo 2; RAG responde 502 si no se configura |
+| `N8N_WEBHOOK_INDEX_URL` | No | Vacía hasta usar n8n | Flujo 1; indexación queda fallida si no se configura |
+| `N8N_WEBHOOK_AUTH_TOKEN` | Sí, si se configura una URL de webhook | Secreto aleatorio de al menos 32 caracteres | Cabecera compartida que autentica las llamadas backend → n8n |
 | `N8N_TIMEOUT_MS` | No | `30000` | Timeout de n8n |
 | `RAG_SIMILARITY_THRESHOLD` | No | `0.68` | Umbral calibrado |
 | `RAG_TOP_K` | No | `5` | Máximo de fuentes (3–5) |
@@ -187,7 +188,9 @@ El backend usa PostgreSQL remoto de Aiven tanto desde local como desde Render. C
 
 ### Despliegue del backend en Render
 
-El archivo `render.yaml` define un Web Service Docker para el backend. Al crear el Blueprint, proporciona en Render `DATABASE_URL` (URI Aiven con TLS), `CORS_ORIGIN` (origen del frontend desplegado) y las URL públicas de los webhooks `N8N_WEBHOOK_RAG_URL` y `N8N_WEBHOOK_INDEX_URL`. Render genera `JWT_SECRET` e `INTERNAL_API_TOKEN`; copia el token interno generado a las variables del stack n8n. El stack n8n local no es accesible desde Render: los dos webhooks y la URL `NEXSUPPORT_API_BASE_URL` de n8n deben apuntar a servicios desplegados y accesibles por red. En Aiven, permite la salida del servicio Render en la lista de IPs del servicio (o configura egress estático); no abras el acceso a cualquier IP.
+El archivo `render.yaml` define un Web Service Docker para el backend. Al crear el Blueprint, proporciona en Render `DATABASE_URL` (URI Aiven con TLS) y `CORS_ORIGIN` (origen del frontend desplegado). Render genera `JWT_SECRET`, `INTERNAL_API_TOKEN` y `N8N_WEBHOOK_AUTH_TOKEN`. n8n sigue siendo opcional para el resto de la API.
+
+Para conectar n8n, configura los dos webhooks como URLs públicas en Render y en cada nodo **Webhook** de n8n selecciona una credencial **HTTP Header Auth**. El nombre de cabecera debe ser `x-n8n-webhook-token` y su valor debe coincidir con `N8N_WEBHOOK_AUTH_TOKEN` de Render. Edita los flujos que ya importaste o vuelve a importar los JSON actualizados de `src/nexsupport_n8n_workflows/`. En n8n configura también `NEXSUPPORT_API_BASE_URL` y el mismo `INTERNAL_API_TOKEN` de Render. El n8n local de tu PC no es accesible desde Render; ambos servicios deben tener URLs públicas y alcanzables. En Aiven, permite la salida del servicio Render en la lista de IPs del servicio (o configura egress estático); no abras el acceso a cualquier IP.
 
 El contenedor ejecuta `db:migrate` antes de iniciar la API y expone `/api/health` como chequeo de disponibilidad. En una base vacía, configura primero el URI de Aiven en el `.env` local y crea el administrador desde un equipo confiable:
 
@@ -214,7 +217,7 @@ El backend se divide en **7 áreas técnicas**. Cada una tiene tareas con ID, ar
 | **BE-RAG** | Asistente IA | Cliente n8n, estados, fuentes, historial, calificación | `src/clients/`, `services/asistente.service.js` |
 | **BE-ANA** | Analítica | KPI SQL verificables y endpoints `/analitica` | `services/analitica.service.js` |
 | **BE-QA** | Calidad | Vitest, Supertest, OpenAPI, Postman, evidencias | `tests/`, `src/docs/openapi.js` |
-| **BE-DOC** | Documentación y Git | READMEs, contratos, ADRs, `AI_USAGE.md` | `docs/`, `README.md` |
+| **BE-DOC** | Documentación y Git | READMEs, contratos, ADRs, decisiones de implementación | `docs/`, `README.md` |
 
 ### Áreas funcionales del dominio
 
@@ -335,7 +338,7 @@ La base relacional siempre gana: aunque Qdrant devuelva un artículo, si en Post
 4. **Errores:** `AppError` con `statusCode` y `code` estable. El handler central traduce errores de PostgreSQL y de validación.
 5. **Respuesta exitosa:** `{ "data": ... }`; listas añaden `paginacion`.
 6. **Respuesta de error:** `{ "error": { "code", "message", "details"? } }`.
-7. **Fechas:** ISO-8601 en JSON; `TIMESTAMP(3)` en PostgreSQL.
+7. **Fechas:** ISO-8601 en JSON; `TIMESTAMPTZ` en PostgreSQL para guardar instantes independientes de la zona local.
 8. **Nombres:** tablas y columnas en `snake_case`; campos de API en `camelCase`.
 9. **Secretos:** solo por variables de entorno; nunca en logs ni en respuestas.
 10. **Commits:** Conventional Commits (`feat(backend): ...`, `fix(rag): ...`, `test(api): ...`).
@@ -344,7 +347,7 @@ La base relacional siempre gana: aunque Qdrant devuelva un artículo, si en Post
 
 ## 9. Calidad y evidencias mínimas
 
-- [x] `npm test` en verde (36 pruebas unitarias y HTTP).
+- [x] `npm test` en verde (40 pruebas unitarias y HTTP).
 - [x] `npm run lint` sin errores.
 - [x] Swagger responde en `/api/docs` y documenta todos los endpoints.
 - [x] Colección Postman con las 10 pruebas funcionales en `docs/postman/`.

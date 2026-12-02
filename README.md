@@ -128,15 +128,19 @@ curl -H "Authorization: Bearer $TOKEN" \
 
 Swagger UI: <http://localhost:3000/api/docs>
 
-### 3.3 Con Docker Compose (solo backend + BD)
+### 3.3 Con Docker Compose (backend + servicios remotos)
 
 ```bash
 cp .env.example .env
-docker compose up --build
-docker compose run --rm backend npm run db:seed
 ```
 
-> El `docker-compose.yml` de la raíz levanta **solo** `db` y `backend`. El stack completo (Qdrant, n8n y frontend) no está definido en este repositorio.
+Completa el URI remoto de Aiven en `DATABASE_URL`, crea secretos aleatorios para `JWT_SECRET` e `INTERNAL_API_TOKEN`, y configura las URL de webhooks de n8n. Para generar los secretos ejecuta `openssl rand -hex 32` dos veces; configura el mismo `INTERNAL_API_TOKEN` en n8n. No uses los valores vacíos del ejemplo.
+
+```bash
+docker compose up --build
+```
+
+> Compose levanta únicamente el backend. PostgreSQL se conecta a Aiven y n8n debe estar disponible en la red Docker externa `automatizacion-n8n_default`. El proyecto no levanta Aiven, Qdrant, n8n ni el frontend.
 
 ### 3.4 Pruebas
 
@@ -160,22 +164,32 @@ Todas se validan al arrancar en `src/config/env.js`. Si falta una obligatoria, e
 | `PORT` | No | `3000` | Puerto HTTP |
 | `LOG_LEVEL` | No | `info` | Nivel de logs |
 | `CORS_ORIGIN` | No | `http://localhost:5173` | Orígenes permitidos (coma) |
-| `DATABASE_URL` | **Sí** | `postgresql://user:pass@localhost:5432/next_support` | Conexión del driver `postgres` |
+| `DATABASE_URL` | **Sí** | URI del servicio Aiven con `?sslmode=require` | Conexión PostgreSQL mediante TLS |
 | `N8N_WEBHOOK_RAG_URL` | **Sí** | `http://localhost:5678/webhook/rag-asistente` | Flujo 2 |
 | `N8N_WEBHOOK_INDEX_URL` | **Sí** | `http://localhost:5678/webhook/indexar-articulos` | Flujo 1 |
 | `N8N_TIMEOUT_MS` | No | `30000` | Timeout de n8n |
 | `RAG_SIMILARITY_THRESHOLD` | No | `0.68` | Umbral calibrado |
 | `RAG_TOP_K` | No | `5` | Máximo de fuentes (3–5) |
-| `JWT_SECRET` | **Sí** | `cambiar-secreto-jwt-de-al-menos-32-caracteres` | Firma HS256 de los tokens (mínimo 32 caracteres) |
+| `JWT_SECRET` | **Sí** | Valor aleatorio (mínimo 32 caracteres) | Firma HS256 de los tokens |
 | `JWT_EXPIRES_IN` | No | `8h` | Vigencia del token (`15m`, `8h`, `7d`) |
 | `BCRYPT_ROUNDS` | No | `10` | Costo de bcrypt (8–15) |
 | `DB_POOL_MAX` | No | `10` | Conexiones máximas del pool |
-| `INTERNAL_API_TOKEN` | No | `cambiar-token-interno` | Token del endpoint interno de n8n |
+| `INTERNAL_API_TOKEN` | **Sí** | Valor aleatorio (mínimo 32 caracteres) | Token del endpoint interno de n8n |
 
 > [!CAUTION]
-> `.env` está en `.gitignore`. El repositorio solo contiene `.env.example` con valores ficticios. Nunca se versionan `GEMINI_API_KEY`, contraseñas ni tokens.
+> `.env` está en `.gitignore`. El repositorio solo contiene `.env.example` sin credenciales. Nunca se versionan URI de base de datos, contraseñas ni tokens.
 
 ---
+
+### Despliegue con Aiven
+
+El backend usa PostgreSQL remoto de Aiven tanto desde local como desde Render. Copia el URI del servicio Aiven a `DATABASE_URL` en el `.env` local y conserva `?sslmode=require`; Postgres.js aplica TLS. Configura el mismo URI en Render como secreto. Cada persona que clone el repo debe proporcionar su propio URI y credenciales de Aiven. El `.env` no se versiona.
+
+### Despliegue del backend en Render
+
+El archivo `render.yaml` define un Web Service Docker para el backend. Al crear el Blueprint, proporciona en Render `DATABASE_URL` (URI Aiven con TLS), `CORS_ORIGIN` (origen del frontend desplegado) y las URL públicas de los webhooks `N8N_WEBHOOK_RAG_URL` y `N8N_WEBHOOK_INDEX_URL`. Render genera `JWT_SECRET` e `INTERNAL_API_TOKEN`; copia el token interno generado a las variables del stack n8n. El stack n8n local no es accesible desde Render: los dos webhooks y la URL `NEXSUPPORT_API_BASE_URL` de n8n deben apuntar a servicios desplegados y accesibles por red. En Aiven, permite la salida del servicio Render en la lista de IPs del servicio (o configura egress estático); no abras el acceso a cualquier IP.
+
+El contenedor ejecuta `db:migrate` antes de iniciar la API y expone `/api/health` como chequeo de disponibilidad. La carga inicial de datos no se ejecuta automáticamente; no ejecutes `db:seed` en producción porque crea cuentas de demostración.
 
 ## 5. Áreas del backend
 
@@ -325,8 +339,6 @@ La base relacional siempre gana: aunque Qdrant devuelva un artículo, si en Post
 - [x] Colección Postman con las 10 pruebas funcionales en `docs/postman/`.
 - [x] Evidencia de las pruebas #6, #7, #8 y #10 en `docs/evidencias/`.
 - [x] Cero secretos en el repositorio (solo `.env.example`).
-- [x] `AI_USAGE.md` actualizado por sprint.
-
 ---
 
 ## 10. Documentación relacionada
@@ -340,3 +352,15 @@ La base relacional siempre gana: aunque Qdrant devuelva un artículo, si en Post
 | [docs/reglas-negocio.md](docs/reglas-negocio.md) | RN-01 a RN-12, dónde se aplican y qué prueba las valida. |
 | [docs/arquitectura.md](docs/arquitectura.md) | Capas, flujos, decisiones (ADRs) y seguridad. |
 | [docs/base-de-datos/README.md](docs/base-de-datos/README.md) | Modelo objetivo de nueve tablas, columnas, restricciones y relaciones. |
+
+## Conexion con n8n en el stack Docker externo
+
+El backend y n8n se ejecutan en proyectos Docker Compose distintos. El `docker-compose.yml` del backend conecta su contenedor a `automatizacion-n8n_default`; n8n accede al backend por `http://next-support-backend:3000/api`. n8n y su worker necesitan estas variables para los workflows. `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` habilita las expresiones `$env` que usan los flujos; por eso solo usuarios de confianza deben poder editar workflows:
+
+- `NEXSUPPORT_API_BASE_URL=http://next-support-backend:3000/api`
+- `NEXSUPPORT_INTERNAL_API_TOKEN`: el mismo valor de `INTERNAL_API_TOKEN` del `.env` del backend.
+- `QDRANT_URL`, `QDRANT_API_KEY`: configuracion usada por las llamadas HTTP de borrado/scroll del flujo de indexacion.
+
+En el `.env` local del stack n8n, completa `QDRANT_URL` y, si corresponde, `QDRANT_API_KEY` con los mismos datos de tu instancia y credencial Qdrant de n8n. Esas variables se deben exponer tanto al contenedor n8n como al worker.
+
+Con Qdrant y los dos workflows configurados y activos en n8n, inicia o recrea el backend con `docker compose up -d --build backend`. Para indexar los articulos elegibles desde la API, inicia sesion para obtener un JWT y envia `POST /api/articulos/reindexar` con `{"motivo":"manual"}` y la cabecera `Authorization: Bearer <JWT>`. Los articulos deben estar activos y verificados. El flujo RAG se invoca desde `POST /api/asistente/consultar`.

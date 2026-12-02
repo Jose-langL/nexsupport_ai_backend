@@ -1,40 +1,29 @@
 services:
-  db:
-    image: postgres:16-alpine
-    container_name: next-support-db
-    environment:
-      POSTGRES_DB: next_support
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-    ports:
-      - "5432:5432"
-    volumes:
-      - next_support_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d next_support"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
   backend:
     build: .
     container_name: next-support-backend
     environment:
       NODE_ENV: production
       PORT: 3000
-      CORS_ORIGIN: http://localhost:5173
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/next_support
-      N8N_WEBHOOK_RAG_URL: http://n8n:5678/webhook/rag-asistente
-      N8N_WEBHOOK_INDEX_URL: http://n8n:5678/webhook/indexar-articulos
-      N8N_TIMEOUT_MS: 30000
-      RAG_SIMILARITY_THRESHOLD: 0.68
-      RAG_TOP_K: 5
-      INTERNAL_API_TOKEN: cambiar-token-interno
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in the backend .env}
+      N8N_WEBHOOK_RAG_URL: ${N8N_WEBHOOK_RAG_URL:-http://n8n:5678/webhook/rag-asistente}
+      N8N_WEBHOOK_INDEX_URL: ${N8N_WEBHOOK_INDEX_URL:-http://n8n:5678/webhook/indexar-articulos}
+      N8N_TIMEOUT_MS: ${N8N_TIMEOUT_MS:-30000}
+      RAG_SIMILARITY_THRESHOLD: ${RAG_SIMILARITY_THRESHOLD:-0.68}
+      RAG_TOP_K: ${RAG_TOP_K:-5}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the backend .env}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
+      BCRYPT_ROUNDS: ${BCRYPT_ROUNDS:-10}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?Set INTERNAL_API_TOKEN in the backend .env}
+    networks:
+      - default
+      - n8n
     ports:
-      - "3000:3000"
-    depends_on:
-      db:
-        condition: service_healthy
+      - "127.0.0.1:${PORT:-3000}:3000"
 
-volumes:
-  next_support_data:
+networks:
+  n8n:
+    external: true
+    name: automatizacion-n8n_default
